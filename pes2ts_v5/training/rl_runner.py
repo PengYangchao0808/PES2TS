@@ -35,6 +35,8 @@ from pes2ts_v5.training.flow_adaptation import flow_adapt_round
 from pes2ts_v5.training.ppo import PPOUpdatePlan
 
 BackwardStep = Callable[[torch.Tensor], None]
+#: Episode collector: `collect(model, backend, config, states0, intents, teacher, *, role, iteration, n)`.
+Collector = Callable[..., list[RPEpisode]]
 
 
 class RPRunnerError(RuntimeError):
@@ -123,7 +125,7 @@ def run_rp_train(config, *, model: RPActorCritic, backend: RelaxBackend, states0
                  load_optimizer_state: Callable[[dict], None] | None = None,
                  resume_from: str | Path | None = None, checkpoint_dir: str | Path | None = None,
                  flow_episodes: list[RPEpisode] | None = None,
-                 iterations: int | None = None) -> dict[str, Any]:
+                 iterations: int | None = None, collector: Collector | None = None) -> dict[str, Any]:
     """PPO loop over ``iterations``; returns a run summary (exact-resume safe)."""
     n_iter = int(iterations or config.resource.iterations)
     bsz = int(config.rollout.episodes_per_batch)
@@ -141,9 +143,10 @@ def run_rp_train(config, *, model: RPActorCritic, backend: RelaxBackend, states0
         restore_rng(extra["rng"])
         if load_optimizer_state is not None and extra.get("optimizer_state") is not None:
             load_optimizer_state(extra["optimizer_state"])
+    collect = collector or _collect
     while state.iteration < n_iter:
         it = state.iteration
-        episodes = _collect(model, backend, config, states0, intents, teacher, role="ppo", iteration=it, n=bsz)
+        episodes = collect(model, backend, config, states0, intents, teacher, role="ppo", iteration=it, n=bsz)
         for ep in episodes:
             store.append_episode(ep)
         batch = build_batch(episodes, config=config.ppo, batch_id=f"it{it:05d}",
@@ -185,11 +188,13 @@ def _checkpoint(model: RPActorCritic, directory: Path, state: RPRunState,
 
 def run_rp_eval(config, *, model: RPActorCritic, backend: RelaxBackend, states0: list[RPPhysicalStateV1],
                 intents: dict[str, IntentRecord], teacher: TeacherCallable | None = None,
-                n_episodes: int | None = None, run_store: RPRunStore | None = None) -> dict[str, Any]:
+                n_episodes: int | None = None, run_store: RPRunStore | None = None,
+                collector: Collector | None = None) -> dict[str, Any]:
     """Collect evaluation episodes (no update) and summarise them."""
     model.eval()
-    episodes = _collect(model, backend, config, states0, intents, teacher, role="eval", iteration=0,
-                        n=int(n_episodes or config.rollout.episodes_per_batch))
+    collect = collector or _collect
+    episodes = collect(model, backend, config, states0, intents, teacher, role="eval", iteration=0,
+                       n=int(n_episodes or config.rollout.episodes_per_batch))
     if run_store is not None:
         for ep in episodes:
             run_store.append_episode(ep)
@@ -224,5 +229,5 @@ def run_rp_smoke(config, *, states0: list[RPPhysicalStateV1], intents: dict[str,
                         run_store=RPRunStore(outputs_root or config.outputs_root, run_id=config.run_id))
 
 
-__all__ = ["RPRunState", "RPRunnerError", "BackwardStep", "build_backend", "build_model",
+__all__ = ["RPRunState", "RPRunnerError", "BackwardStep", "Collector", "build_backend", "build_model",
            "restore_rng", "rng_state", "run_rp_eval", "run_rp_smoke", "run_rp_train"]

@@ -8,12 +8,8 @@ import torch
 
 from pes2ts_core.contracts.rp_actions import SHIELD_OK, SHIELD_REJECT_OVER_CAP, ShieldDecision
 from pes2ts_core.contracts.rp_relax import validate_relax_request
-from pes2ts_v5.data.rp_rollout import (
-    RPRolloutError,
-    collect_episode,
-    kabsch_align,
-    minimal_legality_check,
-)
+from pes2ts_core.generation.planning.rp_environment import kabsch_align
+from pes2ts_v5.data.rp_rollout import RPRolloutError, collect_episode, minimal_legality_check
 from tests.v5.rp_testkit import (
     ACTIVE,
     intent,
@@ -40,6 +36,7 @@ def test_full_episode_against_fake_backend_records_everything():
         assert validate_relax_request(backend.submitted[0]) == []
         assert t.step_status == "CONVERGED" and not t.shield_intervened
         assert t.policy_version == model.policy_version and t.cpu_seconds is not None
+        assert t.cost_source == "fake" and t.n_energy_eval == 9 and t.n_attempts == 1
         assert np.all(t.xyz_relaxed_raw[MASK] == (t.xyz_before + t.action_executed)[MASK])  # frozen core (raw)
         assert np.all(t.action_sampled[~MASK] == 0) and np.all(t.action_mean_old[~MASK] == 0)
         assert t.reward_total is not None and t.teacher_record_ref is not None
@@ -67,7 +64,12 @@ def test_scripted_statuses_map_to_contract_control_actions():
     b3 = make_backend(script=["SCF_FAIL", "SCF_FAIL"])
     ep3 = collect_episode(model, make_state(), b3, config=cfg, intent=intent())
     assert ep3.transitions[0].step_status == "SCF_FAIL" and ep3.transitions[0].retry_count == 1
-    assert ep3.length == 3 and ep3.transitions[0].xyz_relaxed_raw is None   # parent frame kept
+    assert ep3.transitions[0].n_attempts == 2 and b3.calls == 2
+    assert ep3.length == 1 and ep3.record.termination_reason == "PHYSICAL_ABORT"   # contract §5.1 (A's env)
+    b4 = make_backend(script=["PARSER_FAIL"])
+    ep4 = collect_episode(model, make_state(), b4, config=cfg, intent=intent())
+    assert ep4.record.termination_reason == "EXTERNAL_TRUNCATION"
+    assert ep4.record.censored_reason == "censored_host_circuit_breaker" and ep4.transitions[0].truncated
 
 
 def test_rejected_action_never_reaches_the_backend():
@@ -84,9 +86,9 @@ def test_rejected_action_never_reaches_the_backend():
     for t in ep.transitions:
         assert t.shield_intervened and t.shield_code == SHIELD_REJECT_OVER_CAP
         assert t.action_executed is None and t.step_status == "ACTION_ILLEGAL"
-        assert t.request_ref is None and t.cost_missing_reason is not None
+        assert t.request_ref is None and t.cpu_seconds == 0.0 and t.cost_source == "unattempted"
         assert t.old_log_prob is not None                          # raw probability is kept
-        assert np.all(t.xyz_proposed == t.xyz_before)
+        assert np.all(t.xyz_proposed == t.xyz_before + t.action_sampled)   # env keeps the rejected proposal
 
 
 def test_minimal_legality_check_cases():
@@ -127,6 +129,6 @@ def test_kabsch_alignment_recovers_a_rigid_motion():
     mobile = rng.normal(size=(5, 3))
     q, _ = np.linalg.qr(rng.normal(size=(3, 3)))
     moved = mobile @ q.T + np.array([1.0, -2.0, 0.5])
-    aligned = kabsch_align(moved, mobile, weights=np.ones(5))
-    assert np.allclose(aligned, mobile, atol=1e-8)
+    aligned, rot = kabsch_align(moved, mobile, weights=np.ones(5))
+    assert np.allclose(aligned, mobile, atol=1e-8) and np.allclose(rot @ rot.T, np.eye(3), atol=1e-8) and np.linalg.det(rot) == pytest.approx(1.0)
 
