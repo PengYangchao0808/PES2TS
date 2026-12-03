@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Architecture guard for the post-cleanup three-plate layout.
 
-Single source of truth for the current repository law: ``AGENT.md`` §5.1 plus
+Single source of truth for the current repository law: ``AGENT.md`` 搂5.1 plus
 the three-plate cleanup (2026-11-24).  The historic five-zone ADR-0036 is
 superseded: the V4 / V5.1-V5.4 history (``archive/``, ``tests/legacy/``,
 ``pes2ts_core/pesn/``) no longer lives on the active tree -- it is preserved on
@@ -146,11 +146,14 @@ SIZE_ZONES = ("pes2ts_data", "pes2ts_v5", "infra")
 
 #: G6 limits (anti-fork / size discipline).
 MAX_FILE_LINES = 350
-MAX_ACTIVE_LOC = 29_500  # 2026-12-03 owner-approved second re-baseline (+1,500) after the
+MAX_ACTIVE_LOC = 30_200  # FINAL (owner 2026-12-03): third re-baseline after PR07 wiring (29,619) + the
+# cohort input adapter (~300) + environment de-duplication (~60).  Hard stop:
+# every later change to pes2ts_data/pes2ts_v5/infra must be net-zero or negative.
+# 2026-12-03 owner-approved second re-baseline (+1,500) after the
 # Wave 1-2 merge measured 29,260: actual W1 1,454 (D 1,184 / B 270) + W2 2,601 (C)
 # vs the planned 1,110.  PR07 wiring (~+200) is the only remaining G6 addition.
 # Wave ledger (owner ruling 2026-12-03): W0 170 / W1 220 / W2 900 / W3 1,170 planned;
-# no further automatic raise: exceeding 29,500 stops expansion.
+# (superseded by the 30,200 final re-baseline above).
 # 2026-12-02 owner-approved +500: V6.1 eg11_es (E_start reference + ALIGN) wiring
 MAX_GRANDFATHERED = 40  # keep the grandfather list short and explicit
 

@@ -1,5 +1,11 @@
 # PES2TS 文档修订台账（协同性）
 
+## 2026-12-03 增量登记：PR07 接线与 LOC 终态重设（29,500 → 30,200 硬停，owner 批准）
+
+- **PR07 接线（commit `1406b16`）**：唯一 runner `python -m pes2ts_v5.runner {train,eval,smoke}` 按 `model.kind == "rp_rl"` 分发到 `pes2ts_v5/training/rp_dispatch.py`；`RPTrainer` 继承 `V5Trainer`，反向/optimizer step 仍只在 `trainer.py`，optimizer 仅含 actor/critic 参数组；W 有界线程池采集与 B 解耦；教师适配器接 Agent B 的因果教师；schema 增 `training.mode/rl` 与 `rp_rl_extras`（`EvalConfig` 与 YAML loader 拆至 `configs/eval_config.py`、`configs/io.py` 以守住 350 行）。
+- **LOC**：PR07 后实测 29,619（超 29,500 上限 119）；剩余必需新增为 5K 输入适配器（≈300）与环境去重（≤60）。owner 裁决**最终**重设 `MAX_ACTIVE_LOC` = **30,200**，此后 G6 区任何改动必须净增 ≤0。
+- **工程冒烟**：`runner smoke --config config/experiments/rp_rl_smoke.yaml`（fake）3 iteration 全链路通过（rollout → GAE → PPO plan → consumed → checkpoint）。
+
 ## 2026-12-03 增量登记：Wave 1–2 合流与 LOC 二次重设（28,000 → 29,500，owner 批准）
 
 - **合流实测**：D 1,184 + B 270 + C 2,601 = 新增 4,055 行（规划 W1 220 + W2 900 = 1,110），`data+v5+infra` 合计 **29,260**，超 28,000 硬上限 1,260 行；按熔断规则停止扩写并汇报。

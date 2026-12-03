@@ -6,7 +6,7 @@
     "date": "2026-12-03",
     "from": 28000,
     "to": 29500,
-    "reason": "Second owner-approved re-baseline after the Wave 1-2 merge measured 29,260 (actual W1 1,454 + W2 2,601 vs planned 1,110); PR07 wiring is the only remaining G6 addition",
+    "reason": "FINAL owner-approved re-baseline (third): PR07 wiring landed at 29,619; cohort input adapter (~300) + environment de-dup (~60) remain; every later change must be net-zero or negative",
     "history": [
       {
         "date": "2026-12-03",
