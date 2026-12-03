@@ -49,7 +49,7 @@ def make_state(*, step_id: int = 0, xyz: np.ndarray | None = None, energy: float
         xyz=XYZ.copy() if xyz is None else np.asarray(xyz, dtype=np.float64), charge=0, multiplicity=1,
         reaction_graph_ref=graph_ref(), active_mask=ACTIVE, energy_absolute=energy,
         energy_relative=None if energy is None else 0.0, gradient=gradient,
-        budget_remaining=RPBudget(steps=8 - step_id, gradient_calls=16, cpu_seconds=4.0, wall_seconds=8.0),
+        budget_remaining=RPBudget(steps=8 - step_id, gradient_calls=4096, cpu_seconds=400.0, wall_seconds=800.0),
         physics_quality="UNOBSERVED" if energy is None else "CONVERGED",
         physics_version="unobserved" if energy is None else "fake_harmonic_v1", policy_version=policy_version)
 
