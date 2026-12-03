@@ -111,6 +111,15 @@ def run_train(
     run_dir.mkdir(parents=True, exist_ok=True)
     config_path = None if config_path is None else Path(config_path)
     cfg_hash = config_hash(cfg)
+    if cfg.model.kind == "rp_rl":  # V7.0 RP-RL: same runner, RP engine dispatch
+        from pes2ts_v5.training.rp_dispatch import run_rp_train_cmd
+
+        run_dir = run_dir / cfg.experiment_id
+        run_dir.mkdir(parents=True, exist_ok=True)
+        _write_resolved_config(cfg, run_dir / "config_resolved.json")
+        summary = run_rp_train_cmd(cfg, resume=resume, out_dir=run_dir.parent, device=device)
+        summary["config_hash"] = cfg_hash
+        return summary
     # fail fast on capability blockers (e.g. encoder input contract) before data
     assert_model_config_runnable(cfg.model)
     if is_dual_decoder_config(cfg.model):
@@ -235,6 +244,10 @@ def run_eval(run_dir: str | Path, *, device: str | None = None) -> dict:
     if not config_file.exists():
         raise RunnerError("RUN_DIR_INVALID", f"missing {config_file}")
     cfg = load_experiment_config(config_file)
+    if cfg.model.kind == "rp_rl":
+        from pes2ts_v5.training.rp_dispatch import run_rp_eval_cmd
+
+        return run_rp_eval_cmd(cfg, out_dir=root.parent)
     assert_model_config_runnable(cfg.model)
     if is_dual_decoder_config(cfg.model):
         from pes2ts_v5.training.dual_decoder_runner import run_dual_decoder_eval
@@ -308,6 +321,10 @@ def run_smoke(cfg: ExperimentConfig, *, device: str | None = None) -> dict:
     """Build dataset+model from ``cfg`` and run one finite forward/backward."""
     from pes2ts_v5.models.registry import make_smoke_batch
 
+    if cfg.model.kind == "rp_rl":
+        from pes2ts_v5.training.rp_dispatch import run_rp_smoke_cmd
+
+        return run_rp_smoke_cmd(cfg)
     assert_model_config_runnable(cfg.model)
     if is_dual_decoder_config(cfg.model):
         from pes2ts_v5.training.dual_decoder_runner import run_dual_decoder_smoke

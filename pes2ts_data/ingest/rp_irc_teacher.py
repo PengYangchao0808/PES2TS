@@ -1,4 +1,4 @@
-﻿"""Truth-isolated V7.0 teacher bundle ingest (the only V7 module importing ``truth_bridge``).
+"""Truth-isolated V7.0 teacher bundle ingest (the only V7 module importing ``truth_bridge``).
 
 ``build_teacher_bundle`` turns quarantined IRC frames into single-sided IRC
 Curve Bundles (plan 搂3.1: branch -> TS, ``s=0`` at the relaxed end, ``s=1``

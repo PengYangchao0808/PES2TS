@@ -1,4 +1,4 @@
-﻿# V7-D PPO+FLOW arm (LOCAL ORCA).
+# V7-D PPO+FLOW arm (LOCAL ORCA).
 #
 # Same schedule as rp_rl_ppo_kl.yaml (10 iterations x B=16) plus the flow
 # auxiliary term (coef_flow).  Flow warm start from outputs/v7/flow.

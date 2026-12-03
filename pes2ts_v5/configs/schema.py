@@ -4,11 +4,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from pathlib import Path
-from typing import Any, Literal, Mapping
+from typing import Any, Literal
 
-import yaml
-from pydantic import Field, ValidationError, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from pes2ts_v5.configs.base import (
     DECODERS,
@@ -22,6 +20,12 @@ from pes2ts_v5.configs.base import (
     ConfigError,
     _require_nonempty,
     _StrictModel,
+)
+from pes2ts_v5.configs.eval_config import EvalConfig
+from pes2ts_v5.configs.io import (  # noqa: F401 (public re-export)
+    _format_validation_error,
+    config_to_dict,
+    load_experiment_config,
 )
 from pes2ts_v5.configs.model_config import CoreConfig, HeadConfig, ModelConfig
 
@@ -159,6 +163,27 @@ class TrainingConfig(_StrictModel):
                     "training.warmup_updates must be <= training.max_updates")
         return self
 
+    # RP-RL (V7.0): ``mode`` selects the RP engine inside the single runner;
+    # ``rl`` is validated by configs.rl.RPRunConfig (strict), not here.
+    mode: str = Field(default="sequence", exclude_if=lambda value: value == "sequence")
+    rl: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @field_validator("mode")
+    @classmethod
+    def _known_mode(cls, value: str) -> str:
+        from pes2ts_v5.configs.eval_config import RP_MODES
+
+        text = _require_nonempty(value, "training.mode").lower()
+        if text not in RP_MODES:
+            raise ValueError(f"unknown training.mode {text!r}; known={list(RP_MODES)}")
+        return text
+
+    @model_validator(mode="after")
+    def _mode_consistency(self) -> "TrainingConfig":
+        if (self.mode == "rp_rl") != (self.rl is not None):
+            raise ValueError("training.mode 'rp_rl' requires the rl block (and only then)")
+        return self
+
     @field_validator("callbacks")
     @classmethod
     def _known_callbacks(cls, value: list[str]) -> list[str]:
@@ -186,27 +211,6 @@ class TrainingConfig(_StrictModel):
             raise ValueError(f"invalid training.device {text!r}: {exc}") from exc
         return text
 
-class EvalConfig(_StrictModel):
-    splits: list[str] = Field(default_factory=lambda: ["valid"])
-    ood: list[str] = Field(default_factory=list)
-    cpu_benchmark: bool = True
-
-    @field_validator("splits", "ood")
-    @classmethod
-    def _known_splits(cls, value: list[str], info) -> list[str]:
-        from pes2ts_v5.data.manifest import SPLIT_NAMES
-
-        names = [_require_nonempty(name, f"evaluation.{info.field_name}[]")
-                 for name in value]
-        unknown = [name for name in names if name not in SPLIT_NAMES]
-        if unknown:
-            raise ValueError(
-                f"unknown split(s) {unknown} in evaluation.{info.field_name}; "
-                f"known={list(SPLIT_NAMES)}")
-        if info.field_name == "splits" and not names:
-            raise ValueError("evaluation.splits must not be empty")
-        return names
-
 class ExperimentConfig(_StrictModel):
 
     experiment_id: str
@@ -216,6 +220,21 @@ class ExperimentConfig(_StrictModel):
     loss: LossConfig = Field(default_factory=LossConfig)
     training: TrainingConfig = Field(default_factory=TrainingConfig)
     evaluation: EvalConfig = Field(default_factory=EvalConfig)
+    #: RP-RL only: physics/campaign/data/model/rl/evaluation blocks moved out
+    #: of the strict V5/V6 schemas by ``extract_rp_rl_extras``.
+    rp_rl_extras: dict[str, Any] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _extract_rp_rl(cls, payload: Any) -> Any:
+        if isinstance(payload, dict):
+            from pes2ts_v5.configs.eval_config import extract_rp_rl_extras
+
+            extras = extract_rp_rl_extras(payload)
+            if extras is not None:
+                payload["rp_rl_extras"] = extras
+        return payload
 
     @field_validator("experiment_id")
     @classmethod
@@ -230,34 +249,6 @@ class ExperimentConfig(_StrictModel):
 
     def is_synthetic(self) -> bool:
         return self.data.split_policy.strip().lower() in SYNTHETIC_SPLIT_POLICIES
-
-def _format_validation_error(exc: ValidationError) -> str:
-    return "; ".join(
-        f"{'.'.join(str(x) for x in err.get('loc', ())) or '<root>'}: "
-        f"{err.get('msg')}" for err in exc.errors())
-
-def load_experiment_config(path: str | Path) -> ExperimentConfig:
-    config_path = Path(path)
-    try:
-        raw = config_path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise ConfigError(f"cannot read config {config_path}: {exc}") from exc
-    try:
-        doc = yaml.safe_load(raw)
-    except yaml.YAMLError as exc:
-        raise ConfigError(f"invalid YAML in {config_path}: {exc}") from exc
-    if not isinstance(doc, Mapping):
-        raise ConfigError(
-            f"{config_path} must contain a YAML mapping, got {type(doc).__name__}")
-    try:
-        return ExperimentConfig.model_validate(dict(doc))
-    except ValidationError as exc:
-        raise ConfigError(
-            f"invalid experiment config {config_path}: "
-            f"{_format_validation_error(exc)}") from exc
-
-def config_to_dict(cfg: ExperimentConfig) -> dict[str, Any]:
-    return cfg.model_dump(mode="json")
 
 _V2_DEFAULTS: dict[str, dict[str, object]] = {
     "training": {

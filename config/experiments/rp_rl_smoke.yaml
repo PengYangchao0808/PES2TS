@@ -1,4 +1,4 @@
-﻿# V7.0 RP-RL SMOKE (engineering run, FAKE physics backend).
+# V7.0 RP-RL SMOKE (engineering run, FAKE physics backend).
 #
 # Goal: prove the loop end-to-end (cohort -> rollout -> shield -> teacher ->
 # ledger -> benchmark reports) in < 2 min.  Numbers are NOT scientific; every
@@ -31,9 +31,9 @@ training:
   device: cpu
   cpu_threads: 2
   rl:
-    physics: {method: fake, orca_version: null, maxiter: 1, opt_level: 1, threads: 1,
+    physics: {method: fake, orca_version: null, maxiter: 1, opt_level: LooseOpt, threads: 1,
               wall_timeout_s: 10, constraint_epsilon_a: 0.05, max_attempts: 1,
-              keep_output: false}
+              keep_output: never}
     rollout: {episodes_per_batch: 1, orca_workers: 1, max_steps: 4, seed: 17, budget: {steps: 48, gradient_calls: 1200, cpu_seconds: 3600, wall_seconds: 7200}, fixed_mask: true}
     ppo: {gamma: 1.0, lam: 0.95, clip: 0.15, epochs: 1, actor_lr: 1.0e-4,
           critic_lr: 3.0e-4, coef_value: 0.5, coef_kl: 0.02, coef_flow: 0.0, max_kl: 0.05}

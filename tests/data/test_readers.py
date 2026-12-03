@@ -1,4 +1,4 @@
-﻿"""Tests for the read-only Zone-2 readers (``pes2ts_data.readers``)."""
+"""Tests for the read-only Zone-2 readers (``pes2ts_data.readers``)."""
 
 from __future__ import annotations
 

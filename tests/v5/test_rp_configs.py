@@ -1,4 +1,4 @@
-﻿"""Declarative contract of the seven config/experiments/rp_rl_*.yaml files.
+"""Declarative contract of the seven config/experiments/rp_rl_*.yaml files.
 
 The pydantic schema (``rl`` block / ``rp_rl`` kind) is owned by Agent C
 (pes2ts_v5/configs/rl.py); here we pin only the YAML shape the plan froze:

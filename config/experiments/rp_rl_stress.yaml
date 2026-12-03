@@ -1,4 +1,4 @@
-﻿# V7.0 LOCAL-ORCA SMOKE + STRESS (W scan; real backend).
+# V7.0 LOCAL-ORCA SMOKE + STRESS (W scan; real backend).
 #
 # ~32 trajectories (8 per W in [1, 2, 4, 8]; W=12 optional via --w-scan-include-12).
 # Purpose: lock W* (eta >= 0.70) and the s/episode rate for the Day-2

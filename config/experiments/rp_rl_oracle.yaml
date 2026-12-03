@@ -1,4 +1,4 @@
-﻿# V7.0 ORACLE-32 (privileged upper bound, LOCAL ORCA).
+# V7.0 ORACLE-32 (privileged upper bound, LOCAL ORCA).
 #
 # 32 trajectories with the reference-aware oracle policy.  NOT deployable and
 # excluded from the deployable ranking; report fake_vs_real: real ->

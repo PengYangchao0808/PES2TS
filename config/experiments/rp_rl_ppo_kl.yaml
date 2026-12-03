@@ -1,4 +1,4 @@
-﻿# V7-C PPO-KL arm -- MINI-PPO 10 iterations (LOCAL ORCA).
+# V7-C PPO-KL arm -- MINI-PPO 10 iterations (LOCAL ORCA).
 #
 # 10 PPO iterations x B=16 episodes on interaction_train; checkpoint selected
 # on checkpoint_select.  Diagnostic report mini_ppo_10iter_diag.json,

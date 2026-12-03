@@ -1,4 +1,4 @@
-﻿"""Synthetic stage-2 slot tests for the V6.1 ecg11 sidecar (no real datastore).
+"""Synthetic stage-2 slot tests for the V6.1 ecg11 sidecar (no real datastore).
 
 Builds a tiny stage-1 feature store, writes a slot directory in the engine-zone
 ``pos_<idx>.npz`` contract (mirrored in :mod:`pes2ts_data.readers.xtb_slots`) and

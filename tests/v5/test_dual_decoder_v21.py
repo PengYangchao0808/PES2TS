@@ -1,4 +1,4 @@
-﻿"""V6.1 eg11 v2.1 tests (D2 decision: control ablation + low-rank + MOVE).
+"""V6.1 eg11 v2.1 tests (D2 decision: control ablation + low-rank + MOVE).
 
 Covers the v2.1 deltas over the frozen v2 wiring:
 

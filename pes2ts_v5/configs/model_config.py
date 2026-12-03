@@ -195,6 +195,12 @@ class ModelConfig(_StrictModel):
                 raise ValueError(
                     "model.qc_schema/qc_groups belong to kind='dual_decoder'")
             return self
+        if self.kind == "rp_rl":
+            # V7.0 RP-RL: the engine config lives in training.rl (RPRunConfig);
+            # no sequence core / dual-decoder track here.
+            if self.track is not None or self.decoder is not None:
+                raise ValueError("model.track/decoder belong to kind='dual_decoder'")
+            return self
         if self.core is not None:
             raise ValueError(
                 "model.core is a sequence-path field; omit it for "
