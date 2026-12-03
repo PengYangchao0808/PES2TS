@@ -99,7 +99,10 @@ def build_teacher_bundle(reaction_ids: Sequence[str], *, split: str = "train", o
     (out / "curves").mkdir(parents=True, exist_ok=True)
     kwargs: dict[str, Any] = {"manifests_dir": manifests_dir,
                               "split_manifest_path": split_manifest_path, "caller": CALLER}
-    index_rows = {str(r.get("reaction_id")): r for r in truth_bridge.load_irc_index(**kwargs)}
+    # ``load_irc_index`` takes only ``manifests_dir`` (shape-only index; no split
+    # binding) — Integrator fix 2026-12-03 after the real bridge raised TypeError.
+    index_rows = {str(r.get("reaction_id")): r
+                  for r in truth_bridge.load_irc_index(manifests_dir=manifests_dir)}
     entries: list[dict[str, JSONValue]] = []
     seen: set[str] = set()
     for raw_id in reaction_ids:                           # 3. identity verification
