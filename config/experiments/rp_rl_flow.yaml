@@ -1,0 +1,48 @@
+# V7-B FLOW arm (engineering run, FAKE physics backend).
+#
+# 2 rounds x 128 episodes (256 total) with the flow-matching policy; identical
+# budget and reaction ids as rp_rl_bc.yaml for the paired report
+# v7a_bc_vs_v7b_flow_128.json (round-2 slice is the compared one).
+# fake_vs_real: fake.
+experiment_id: rp-rl-flow-2x128
+seed: 17
+
+data:
+  store_manifest: "idx_v2:/pes2ts_data/v53mp_50k_data/idx_v2"
+  split_policy: frozen_crg_50k
+  cohort_manifest: data/manifests/v7_rl_pilot_5k_v1.json
+  inner_split: {function: pes2ts_v5.data.curve_strata.v53mp_pool_split, seed: 17, ratio: "80/20"}
+  roles: [interaction_train, checkpoint_select]
+
+model:
+  kind: rp_rl
+  encoder: descriptor
+  policy: flow
+  checkpoint: outputs/v7/flow/flow_seed17.pt
+
+physics:
+  backend: fake
+  orca_version: null
+
+training:
+  mode: rp_rl
+  device: cpu
+  cpu_threads: 2
+  rl:
+    physics: {method: fake, orca_version: null, maxiter: 1, opt_level: 1, threads: 1,
+              wall_timeout_s: 10, constraint_epsilon_a: 0.05, max_attempts: 1,
+              keep_output: false}
+    rollout: {episodes_per_batch: 16, orca_workers: 1, max_steps: 16, seed: 17}
+    rounds: 2
+    episodes_per_round: 128
+    total_episodes: 256
+    ppo: {gamma: 1.0, lam: 0.95, clip: 0.15, epochs: 0, actor_lr: 1.0e-4,
+          critic_lr: 3.0e-4, coef_value: 0.5, coef_kl: 0.02, coef_flow: 0.1, max_kl: 0.05}
+    reward: {c_ref: 1.0, l_max: 1.0, h_s: 0.5, window: 8, kappa: 0.5, d0: 0.08, u_max: 0.20}
+    resources: {host_commit_floor_gib: 15, vmmem_peak_gib: 20, circuit_break_commit_gib: 12}
+
+evaluation:
+  arms: [V7-B Flow]
+  budget: {episodes: 128}
+  reports: [v7a_bc_vs_v7b_flow_128]
+  fake_vs_real: fake
