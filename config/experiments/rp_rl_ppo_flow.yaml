@@ -29,15 +29,18 @@ training:
   cpu_threads: 2
   rl:
     physics: {method: GFN2-xTB, orca_version: "6.1.1", maxiter: 25, opt_level: LooseOpt, threads: 1,
-              wall_timeout_s: 600, constraint_epsilon_a: 0.05, max_attempts: 3,
-              keep_output: true}
-    rollout: {episodes_per_batch: 16, orca_workers: 4, max_steps: 16, seed: 17}
-    iterations: 10
-    total_episodes: 160
+              wall_timeout_s: 600, constraint_epsilon_a: 1.0e-4, max_attempts: 2,
+              keep_output: failure_only}
+    rollout: {episodes_per_batch: 16, orca_workers: 4, max_steps: 16, seed: 17, budget: {steps: 48, gradient_calls: 1200, cpu_seconds: 3600, wall_seconds: 7200}, fixed_mask: true}
     ppo: {gamma: 1.0, lam: 0.95, clip: 0.15, epochs: 4, actor_lr: 1.0e-4,
           critic_lr: 3.0e-4, coef_value: 0.5, coef_kl: 0.02, coef_flow: 0.1, max_kl: 0.05}
     reward: {c_ref: 1.0, l_max: 1.0, h_s: 0.5, window: 8, kappa: 0.5, d0: 0.08, u_max: 0.20}
-    resources: {host_commit_floor_gib: 15, vmmem_peak_gib: 20, circuit_break_commit_gib: 12}
+    resources: {host_commit_floor_gib: 15, vmmem_peak_gib: 20, circuit_break_commit_gib: 12, cpu_threads: 1, wall_hours: 1.0, checkpoint_every: 1, iterations: 10}
+
+# Campaign-level scale (read by the benchmark/harness; no engine semantics).
+campaign:
+  iterations: 10
+  total_episodes: 160
 
 evaluation:
   arms: [V7-D PPO+Flow]

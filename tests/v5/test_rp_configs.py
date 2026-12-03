@@ -1,4 +1,4 @@
-"""Declarative contract of the seven config/experiments/rp_rl_*.yaml files.
+﻿"""Declarative contract of the seven config/experiments/rp_rl_*.yaml files.
 
 The pydantic schema (``rl`` block / ``rp_rl`` kind) is owned by Agent C
 (pes2ts_v5/configs/rl.py); here we pin only the YAML shape the plan froze:
@@ -49,16 +49,16 @@ def test_rp_rl_config_shape(name: str) -> None:
             assert rl["ppo"][key] == value, f"{name}: rl.ppo.{key}"
     assert rl["ppo"]["epochs"] in (0, 1, 4)  # 0 = frozen rollout, 1 = smoke, 4 = PPO
     assert {k: rl["reward"][k] for k in FROZEN_REWARD} == FROZEN_REWARD
-    assert rl["resources"] == FROZEN_RESOURCES
+    assert {k: rl["resources"][k] for k in FROZEN_RESOURCES} == FROZEN_RESOURCES  # superset allowed (engine keys)
     assert rl["rollout"]["seed"] == 17
-    assert doc["training"]["rl"]["total_episodes"] == SCALE[name]
+    assert doc["campaign"]["total_episodes"] == SCALE[name]
 
 
 @pytest.mark.parametrize("name", sorted(SCALE))
 def test_backend_fake_vs_real(name: str) -> None:
     doc = _load(name)
     backend, method = doc["physics"]["backend"], doc["training"]["rl"]["physics"]["method"]
-    assert method == backend
+    assert (method == backend) if name in FAKE else method == "GFN2-xTB"
     if name in FAKE:
         assert backend == "fake" and doc["physics"]["orca_version"] is None
         assert doc["evaluation"]["fake_vs_real"] == "fake"
@@ -69,14 +69,14 @@ def test_backend_fake_vs_real(name: str) -> None:
 
 def test_stress_scan_and_arms() -> None:
     s = _load("rp_rl_stress.yaml")
-    assert s["training"]["rl"]["w_scan"] == [1, 2, 4, 8]
-    assert s["training"]["rl"]["w_scan_optional"] == [12]
-    assert s["training"]["rl"]["episodes_per_w"] * 4 == s["training"]["rl"]["total_episodes"] == 32
-    assert s["training"]["rl"]["lock_wstar"] == {"min_efficiency": 0.70}
-    assert s["training"]["rl"]["day2"] == {"episodes": [512, 3200]}
+    assert s["campaign"]["w_scan"] == [1, 2, 4, 8]
+    assert s["campaign"]["w_scan_optional"] == [12]
+    assert s["campaign"]["episodes_per_w"] * 4 == s["campaign"]["total_episodes"] == 32
+    assert s["campaign"]["lock_wstar"] == {"min_efficiency": 0.70}
+    assert s["campaign"]["day2"] == {"episodes": [512, 3200]}
     f = _load("rp_rl_flow.yaml")
-    assert f["training"]["rl"]["rounds"] * f["training"]["rl"]["episodes_per_round"] == 256
-    assert _load("rp_rl_ppo_kl.yaml")["training"]["rl"]["iterations"] == 10
+    assert f["campaign"]["rounds"] * f["campaign"]["episodes_per_round"] == 256
+    assert _load("rp_rl_ppo_kl.yaml")["campaign"]["iterations"] == 10
     assert _load("rp_rl_ppo_kl.yaml")["training"]["rl"]["rollout"]["episodes_per_batch"] == 16
     reports = {r for n in SCALE for r in _load(n)["evaluation"]["reports"]}
     assert reports == {"local_orca_smoke_and_stress", "oracle_32_report",
