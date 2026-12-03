@@ -28,7 +28,7 @@ training:
   device: cpu
   cpu_threads: 2
   rl:
-    physics: {method: local_orca, orca_version: "6.1.1", maxiter: 25, opt_level: LooseOpt, threads: 1,
+    physics: {method: GFN2-xTB, orca_version: "6.1.1", maxiter: 25, opt_level: LooseOpt, threads: 1,
               wall_timeout_s: 600, constraint_epsilon_a: 0.05, max_attempts: 3,
               keep_output: true}
     rollout: {episodes_per_batch: 8, orca_workers: 4, max_steps: 16, seed: 17}
