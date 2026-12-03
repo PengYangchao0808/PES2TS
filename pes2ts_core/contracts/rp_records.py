@@ -28,6 +28,7 @@ CENSORED_REASONS: Final[tuple[str, ...]] = (
     "censored_budget", "censored_host_circuit_breaker", "censored_cancelled", "censored_timeout",
 )
 CANDIDATE_RULES: Final[tuple[str, ...]] = ("highest_energy", "best_process", "low_gradient_near_peak")
+COST_SOURCES: Final[tuple[str | None, ...]] = ("local_orca", "cache", "fake", "unattempted", None)
 
 
 class RPRecordError(ValueError):
@@ -111,10 +112,15 @@ class RPTransitionRecordV1:
     reward_spec_sha256: str | None = None
     reward_total: float | None = None
     cost_missing_reason: str | None = None
+    #: Explicit cost provenance (Integrator ruling 2026-12-03, Agent D request):
+    #: "local_orca" | "cache" | "fake" | "unattempted".  Cache hits cost 0 but
+    #: keep the producer via ``evidence_ref``.  Never inferred from status text.
+    cost_source: str | None = None
 
     def __post_init__(self) -> None:
         n = len(self.atomic_numbers)
         _require(n >= 2, "ATOMS_INVALID", "need at least two atoms")
+        _require(self.cost_source in COST_SOURCES, "COST_SOURCE_UNKNOWN", f"{self.cost_source!r}")
         _require(len(self.active_mask) == n, "MASK_SHAPE", "active_mask must be [N]")
         for name in ("xyz_before", "action_sampled", "action_mean_old", "action_std_old",
                      "xyz_proposed"):
@@ -191,6 +197,7 @@ class RPTransitionRecordV1:
             "reward_spec_sha256": self.reward_spec_sha256,
             "reward_total": self.reward_total,
             "cost_missing_reason": self.cost_missing_reason,
+            "cost_source": self.cost_source,
         }
 
     def record_sha256(self) -> str:
@@ -357,9 +364,9 @@ class RPValidationCostV1:
     N_gradient: int
     N_Hessian: int
     N_OptTS_trials: int
-    cpu_core_hours: float
-    allocated_core_hours: float
-    wall_seconds: float
+    cpu_core_hours: float | None       # None only when cost_complete is False
+    allocated_core_hours: float | None
+    wall_seconds: float | None
     n_episodes: int
     n_retries: int
     n_rejected_actions: int
@@ -377,16 +384,22 @@ class RPValidationCostV1:
                      "n_successes", "cache_hits"):
             _require(getattr(self, name) >= 0, "COUNTS_INVALID", f"{name} negative")
         for name in ("cpu_core_hours", "allocated_core_hours", "wall_seconds"):
-            _require(np.isfinite(getattr(self, name)) and getattr(self, name) >= 0.0,
-                     "COST_INVALID", name)
+            value = getattr(self, name)
+            if value is None:
+                _require(not self.cost_complete, "COST_INVALID",
+                         f"{name}=None requires cost_complete=False + missing_reason")
+            else:
+                _require(np.isfinite(value) and value >= 0.0, "COST_INVALID", name)
         if not self.cost_complete:
             _require(self.missing_reason is not None, "COST_INCOMPLETE_REASON",
                      "cost_complete=False needs missing_reason")
 
     @property
     def cost_per_success(self) -> float | None:
-        """Wall seconds per success; ``None`` when there is no success (safe denominator)."""
-        return None if self.n_successes == 0 else self.wall_seconds / self.n_successes
+        """Wall seconds per success; ``None`` with no success or incomplete cost."""
+        if self.n_successes == 0 or self.wall_seconds is None:
+            return None
+        return self.wall_seconds / self.n_successes
 
     def to_payload(self) -> dict[str, JSONValue]:
         return {
@@ -417,6 +430,7 @@ class RPValidationCostV1:
 
 __all__ = [
     "CANDIDATE_RULES",
+    "COST_SOURCES",
     "CENSORED_REASONS",
     "COST_SCHEMA_VERSION",
     "EPISODE_SCHEMA_VERSION",
