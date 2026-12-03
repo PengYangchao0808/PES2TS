@@ -1,0 +1,3 @@
+wall_s=.296610366
+keyword=GFN2-XTB
+geometry=h2co

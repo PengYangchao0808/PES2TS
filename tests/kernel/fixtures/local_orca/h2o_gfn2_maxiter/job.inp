@@ -1,0 +1,13 @@
+! GFN2-XTB EnGrad Opt LooseOpt
+%pal nprocs 1 end
+%geom
+  MaxIter 1
+  Constraints
+    { C 2 C }
+  end
+end
+* xyz 0 1
+O 0.000000 0.000000 0.000000
+H 0.000000 0.000000 1.300000
+H 0.000000 1.100000 -0.200000
+*
