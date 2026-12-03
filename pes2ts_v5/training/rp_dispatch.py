@@ -23,7 +23,7 @@ from pes2ts_core.evaluation.causal_alignment import CausalAlignmentConfig
 from pes2ts_core.evaluation.curve_metrics import RPTeacherConfig, teacher_at_step
 from pes2ts_core.evaluation.global_alignment import GlobalAlignmentConfig
 from pes2ts_core.generation.planning.rp_fake_backend import FakeRelaxBackend
-from pes2ts_core.generation.planning.rp_shield import RPChemicalShield, shield_action
+from pes2ts_core.generation.planning.rp_shield import shield_action
 from pes2ts_core.integration.local_orca import LocalOrcaRelaxBackend
 from pes2ts_data.readers.rp_teacher import RPTeacherReader
 from pes2ts_v5.configs.rl import RPRunConfig
@@ -79,8 +79,13 @@ class RPTrainer(V5Trainer):
         self.rp_config = config
 
     def backward_step(self, loss: torch.Tensor) -> None:
+        if not bool(torch.isfinite(loss)):
+            raise RPDispatchError("NONFINITE_LOSS", f"loss is {loss.item()}; typed abort (no silent skip)")
         self.optimizer.zero_grad(set_to_none=True)
         self._backward(loss)
+        grads = [p.grad for p in self.model.parameters() if p.grad is not None]
+        if grads and not all(bool(torch.isfinite(g).all()) for g in grads):
+            raise RPDispatchError("NONFINITE_GRADIENT", "non-finite gradient; typed abort")
         self.model.assert_frozen_gradients_clean()
         self._optimizer_step()
 
@@ -103,7 +108,7 @@ def make_collector(workers: int) -> Callable:
 def _shield(state: RPPhysicalStateV1, sampled: np.ndarray):
     """Legality only (Agent A's chemical shield); log-prob is computed from the policy."""
     return shield_action(state, state.action_space(), sampled, mean=np.zeros_like(sampled),
-                         std=ACTION_STD_A, shield=RPChemicalShield())
+                         std=ACTION_STD_A)
 
 
 class FakeInputsBackend(FakeRelaxBackend):
@@ -158,14 +163,20 @@ def _prepare(exp: ExperimentConfig, *, role: str = "interaction_train", inputs_d
     """Project config + load cohort inputs for ``role`` (no truth access here)."""
     config = rp_run_config(exp)
     manifest = Path(inputs_dir or INPUTS_MANIFEST)
+    states, intents = [], {}
     if manifest.is_file():
-        from pes2ts_data.ingest.rp_inputs import load_rp_inputs
+        try:
+            from pes2ts_data.readers.rp_inputs import load_rp_inputs
+        except ModuleNotFoundError:  # loader still lives in ingest (pre-split)
+            from pes2ts_data.ingest.rp_inputs import load_rp_inputs
 
         states, intents = load_rp_inputs(manifest.parent, roles=(role,))
-    elif config.backend_kind == "fake":  # engineering runs before the cohort inputs exist
-        states, intents = _smoke_inputs()
-    else:
-        raise RPDispatchError("INPUTS_MISSING", f"real runs need {manifest}")
+    if not states:
+        if config.backend_kind == "real":
+            raise RPDispatchError("INPUTS_MISSING", f"real runs need non-empty inputs at {manifest}")
+        states, intents = _smoke_inputs()  # engineering runs before the cohort inputs exist
+    if len(states) < int(config.rollout.episodes_per_batch):
+        raise RPDispatchError("INPUTS_TOO_FEW", f"{len(states)} states < B")
     return config, states, intents
 
 
