@@ -1,4 +1,4 @@
-# V7-A FROZEN-BC arm (engineering run, FAKE physics backend).
+﻿# V7-A FROZEN-BC arm (engineering run, FAKE physics backend).
 #
 # 128 episodes from the frozen behaviour-cloning policy (no PPO updates).
 # Same budget / same reaction ids as rp_rl_flow.yaml for the paired A-vs-B

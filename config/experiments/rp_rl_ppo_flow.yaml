@@ -1,4 +1,4 @@
-# V7-D PPO+FLOW arm (LOCAL ORCA).
+﻿# V7-D PPO+FLOW arm (LOCAL ORCA).
 #
 # Same schedule as rp_rl_ppo_kl.yaml (10 iterations x B=16) plus the flow
 # auxiliary term (coef_flow).  Flow warm start from outputs/v7/flow.
@@ -21,14 +21,14 @@ model:
 
 physics:
   backend: local_orca
-  orca_version: "5.0.4"
+  orca_version: "6.1.1"
 
 training:
   mode: rp_rl
   device: cpu
   cpu_threads: 2
   rl:
-    physics: {method: local_orca, orca_version: "5.0.4", maxiter: 3, opt_level: 2, threads: 4,
+    physics: {method: local_orca, orca_version: "6.1.1", maxiter: 25, opt_level: LooseOpt, threads: 1,
               wall_timeout_s: 600, constraint_epsilon_a: 0.05, max_attempts: 3,
               keep_output: true}
     rollout: {episodes_per_batch: 16, orca_workers: 4, max_steps: 16, seed: 17}

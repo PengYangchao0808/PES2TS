@@ -1,4 +1,4 @@
-# V7.0 RP-RL SMOKE (engineering run, FAKE physics backend).
+﻿# V7.0 RP-RL SMOKE (engineering run, FAKE physics backend).
 #
 # Goal: prove the loop end-to-end (cohort -> rollout -> shield -> teacher ->
 # ledger -> benchmark reports) in < 2 min.  Numbers are NOT scientific; every

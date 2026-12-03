@@ -1,4 +1,4 @@
-# V7.0 ORACLE-32 (privileged upper bound, LOCAL ORCA).
+﻿# V7.0 ORACLE-32 (privileged upper bound, LOCAL ORCA).
 #
 # 32 trajectories with the reference-aware oracle policy.  NOT deployable and
 # excluded from the deployable ranking; report fake_vs_real: real ->
@@ -21,14 +21,14 @@ model:
 
 physics:
   backend: local_orca
-  orca_version: "5.0.4"
+  orca_version: "6.1.1"
 
 training:
   mode: rp_rl
   device: cpu
   cpu_threads: 2
   rl:
-    physics: {method: local_orca, orca_version: "5.0.4", maxiter: 3, opt_level: 2, threads: 4,
+    physics: {method: local_orca, orca_version: "6.1.1", maxiter: 25, opt_level: LooseOpt, threads: 1,
               wall_timeout_s: 600, constraint_epsilon_a: 0.05, max_attempts: 3,
               keep_output: true}
     rollout: {episodes_per_batch: 8, orca_workers: 4, max_steps: 16, seed: 17}

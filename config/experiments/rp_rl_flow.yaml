@@ -1,4 +1,4 @@
-# V7-B FLOW arm (engineering run, FAKE physics backend).
+﻿# V7-B FLOW arm (engineering run, FAKE physics backend).
 #
 # 2 rounds x 128 episodes (256 total) with the flow-matching policy; identical
 # budget and reaction ids as rp_rl_bc.yaml for the paired report
