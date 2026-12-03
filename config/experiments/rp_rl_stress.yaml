@@ -1,0 +1,51 @@
+# V7.0 LOCAL-ORCA SMOKE + STRESS (W scan; real backend).
+#
+# ~32 trajectories (8 per W in [1, 2, 4, 8]; W=12 optional via --w-scan-include-12).
+# Purpose: lock W* (eta >= 0.70) and the s/episode rate for the Day-2
+# extrapolation; circuit breaker on commit < 12 GiB / vmmem > 20 GiB.
+# Report local_orca_smoke_and_stress.json, fake_vs_real: real.
+experiment_id: rp-rl-stress-wscan
+seed: 17
+
+data:
+  store_manifest: "idx_v2:/pes2ts_data/v53mp_50k_data/idx_v2"
+  split_policy: frozen_crg_50k
+  cohort_manifest: data/manifests/v7_rl_pilot_5k_v1.json
+  inner_split: {function: pes2ts_v5.data.curve_strata.v53mp_pool_split, seed: 17, ratio: "80/20"}
+  roles: [interaction_train]
+
+model:
+  kind: rp_rl
+  encoder: descriptor
+  policy: gaussian
+  checkpoint: outputs/v7/bc/frozen_bc_seed17.pt   # frozen policy; no updates
+
+physics:
+  backend: local_orca
+  orca_version: "5.0.4"
+
+training:
+  mode: rp_rl
+  device: cpu
+  cpu_threads: 2
+  rl:
+    physics: {method: local_orca, orca_version: "5.0.4", maxiter: 3, opt_level: 2, threads: 4,
+              wall_timeout_s: 600, constraint_epsilon_a: 0.05, max_attempts: 3,
+              keep_output: true}
+    rollout: {episodes_per_batch: 8, orca_workers: 1, max_steps: 16, seed: 17}
+    w_scan: [1, 2, 4, 8]
+    w_scan_optional: [12]
+    episodes_per_w: 8
+    total_episodes: 32
+    lock_wstar: {min_efficiency: 0.70}
+    day2: {episodes: [512, 3200]}
+    ppo: {gamma: 1.0, lam: 0.95, clip: 0.15, epochs: 0, actor_lr: 1.0e-4,
+          critic_lr: 3.0e-4, coef_value: 0.5, coef_kl: 0.02, coef_flow: 0.0, max_kl: 0.05}
+    reward: {c_ref: 1.0, l_max: 1.0, h_s: 0.5, window: 8, kappa: 0.5, d0: 0.08, u_max: 0.20}
+    resources: {host_commit_floor_gib: 15, vmmem_peak_gib: 20, circuit_break_commit_gib: 12}
+
+evaluation:
+  arms: [V7-A Frozen-BC]
+  budget: {episodes: 32}
+  reports: [local_orca_smoke_and_stress]
+  fake_vs_real: real
