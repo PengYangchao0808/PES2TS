@@ -1,0 +1,54 @@
+{
+  "schema": "pes2ts_v7_rl_pilot_5k_v1",
+  "status": "frozen_pointer",
+  "created_at": "2026-12-03T14:00:04Z",
+  "repo_head": "299a27f751d19d16dca52d1b56cf633636d7d964",
+  "role": "RL interaction/development cohort (NOT a test set); confirm stays sealed; failures/censored retained, no backfill",
+  "parent": {
+    "path": "data/manifests/v53mp_split_50k_ids_v1.json",
+    "sha256": "c0d2cb2aabde403277d413a113f57924877cc370784865e65951678690b7d7f3",
+    "selector": "$.subsets.pool['5k']"
+  },
+  "counts": {
+    "unique_ids": 5000,
+    "canonical_reaction_groups": 5000,
+    "ids_found_in_crosswalk": 5000,
+    "dev_ids": 589,
+    "confirm_ids": 2000,
+    "intersection_dev": 0,
+    "intersection_confirm": 0,
+    "is_strict_prefix_of_50k": true
+  },
+  "ids_sha256_join_newline_no_trailing": "8e6b85f41d372791c645e9bd6f3feaa1261bbc0e06ac4f0bd568240e18e18bbc",
+  "inner_split": {
+    "rule": "pes2ts_v5.data.curve_strata.v53mp_pool_split: curve-level split. curves = sorted(set(curve_id of records whose curve_id is in pool_curve_ids)); rng = numpy.random.RandomState(seed ^ 0x5EED53); rng.shuffle(curves) in place; n_val = max(1, int(round(inner_val_fraction * n))) clamped to n-1; val_curves = first n_val shuffled curves; train = pool positions not in val_curves, val = the rest; both position lists returned sorted. Every position (frame) of a curve follows its curve, so the split is curve-isolated (no curve appears on both sides). The function has no notion of crg_id; CRG isolation holds only while crg_id is 1:1 with curve_id, which is the case in the current datastore (coverage.parquet crg_id == curve_id for all 5000 ids).",
+    "function": "pes2ts_v5.data.curve_strata.v53mp_pool_split",
+    "ratio": "80/20",
+    "crg_isolated": true,
+    "seed17": {
+      "interaction_train": {
+        "count": 4000,
+        "sha256": "907d51e3d2abc073520d15f13e5752a44a4868bea097062d5d8670e4326c5fa0"
+      },
+      "checkpoint_select": {
+        "count": 1000,
+        "sha256": "f70d6d29bf53a0be542869e13c4404f5c4c78ccd259c50206322a15ded213aef"
+      },
+      "digest_input": "sha256('\\n'.join(sorted(ids))), no trailing newline; computed on Windows with repo numpy"
+    },
+    "other_rule_note": "pes2ts_data.readers.xtb_features.assign_inner_split (salt 'v61_eg11') is a different, hash-based CRG-level 80/20 rule used for xtb feature scale fitting; it is NOT the RL inner split."
+  },
+  "crosswalk": {
+    "path": "/pes2ts_datastore/01_master_index/frame_crosswalk.parquet",
+    "crg_column": "crg_id",
+    "method": "pyarrow column projection in WSL. frame_crosswalk.parquet (7,342,581 rows) and master_split.parquet (66,195 rows) have NO crg_column: crg_id is absent from both schemas. Membership was computed from frame_crosswalk (column curve_id only) and master_split (in_pool_5k flag). CRG count was computed from /pes2ts_datastore/03_feature_cache/v61_eg11_pool50k_eg11_v2/coverage.parquet columns [curve_id, crg_id, family_id] (1,147,384 rows, read once). crg_id == curve_id for 5000/5000 ids (0 multi-crg ids); master_split reaction_id is also 5000/5000 unique."
+  },
+  "notes": [
+    "Parent sha256 verified: c0d2cb2aabde403277d413a113f57924877cc370784865e65951678690b7d7f3.",
+    "ids sha256 verified: 8e6b85f41d372791c645e9bd6f3feaa1261bbc0e06ac4f0bd568240e18e18bbc.",
+    "Historical record of 4,994 canonical reaction groups is NOT reproduced: the current datastore carries crg_id == curve_id (5000 groups). The 6-group shortfall most likely came from an older canonical-reaction grouping that is not present in any current parquet; treat 4,994 as stale until a CRG table that collapses curves exists.",
+    "master_split: all 5000 ids have in_pool_5k=true, v5_role='pool', row_kind='curve'; the in_pool_5k set equals this list exactly.",
+    "parent fold rule: built curves carry position % 3; pool tiers are nested prefixes 2k < 5k < 20k < 50k.",
+    "seed17 split was obtained by calling v53mp_pool_split on lightweight records (curve_id only); counts 4000/1000, disjoint."
+  ]
+}

@@ -17,11 +17,12 @@ of the active kernel because they import the ML stack.
 
 from __future__ import annotations
 
+
 class PESNError(Exception):
     """Base type for predictor-domain contract errors (kept for submodules)."""
 
 from pes2ts_core.contracts import core as _core
-from pes2ts_core.contracts.core import *  # noqa: F401,F403
+from pes2ts_core.contracts.core import *  # noqa: F403
 
 try:  # core.py does not declare __all__: fall back to its public names
     from pes2ts_core.contracts.core import __all__ as _core_all

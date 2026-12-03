@@ -4,8 +4,8 @@
 > **层级**：L1 版本化接口合同 / G4.0–G4.1
 > **取代关系**：不取代 MoveProcessContract v1；新增 Endpoint→候选提交的 RP-RL episode 合同
 > **上游依赖**：[开发宪法](../PES2TS_开发宪法_v1.md)、[ADR-0037](../design/decisions/ADR-0037-V7.0-RP-RL物理闭环与首批5K实验.md)、[MoveProcessContract v1](PES2TS_MoveProcessContract_v1.md)
-> **下游消费者**：ACP `OrcaConstrainedOpt` 适配器、离线 IRC Teacher、rollout/record、PPO trainer、独立 Benchmark
-> **当前版本**：v1.0 @ 2026-12-03
+> **下游消费者**：`RelaxBackend` 实现（`LocalOrcaRelaxBackend` 本地 ORCA 6.1.1 现行；ACP `OrcaConstrainedOpt` 后续）、离线 IRC Teacher、rollout/record、PPO trainer、独立 Benchmark
+> **当前版本**：v1.1 @ 2026-12-03（owner 裁决：正式证据改由 `RelaxBackend` 实现产出，新增 §3.5 `RelaxBackend` 协议）
 
 ## 1. 适用范围与不变量
 
@@ -13,7 +13,7 @@
 
 - `CANDIDATE_SUBMIT` 不等于 `No-Move`，不修改 MoveProcessContract 的端点完成语义。
 - Actor 不得读取参考 IRC 进度、参考 TS、全参考弧长、未来帧、split/family 或未来轨迹评分。
-- 正式物理转移只能来自 ACP 证据；fake backend 只能用于测试并显式标记。
+- 正式物理转移只能来自某个 `RelaxBackend` 实现产出的真实证据（现为本地 `LocalOrcaRelaxBackend`：ORCA 6.1.1；后续 ACP `OrcaConstrainedOpt` 可作为另一实现接入）；`FakeRelaxBackend` 只能用于测试且证据必须显式标记 `fake`，生产路径拒绝 fake。
 - `terminated` 表示 MDP 任务终止；`truncated` 表示外部预算/时间/取消截断。两者不得混写，未知结局不得补成功或零奖励。
 - 所有动作、重试、失败、回退、精修和验证成本均入账；缺失成本为 `null + reason`。
 
@@ -108,13 +108,27 @@ PPO 概率只评估 `action_sampled`。越界/非有限动作必须 typed reject
 | `limits` | 每实例 1 CPU/1 thread、wall timeout、输出保留策略 |
 | `parent` | 前一接受帧、动作、policy/config/request SHA |
 
-请求只描述科学意图；ACP 决定具体执行和结果路径。禁止 PES2TS 传入 shell 命令或任意可执行模板。
+请求只描述科学意图；具体执行（二进制路径、输入生成、进程组、超时、WORK/RESULT 位置）由 `RelaxBackend` 实现决定。禁止 PES2TS 业务代码传入 shell 命令或任意可执行模板；唯一允许启动 ORCA 的模块是 `pes2ts_core/integration/local_orca/runner.py`（argv-only，登记 `truth_guard` 白名单）。
 
 ### 3.4 `pes2ts_rp_relax_evidence_v1`
 
 必须包含：请求 SHA、实际引擎/方法/参数、状态、最终原始 XYZ、最终能量、梯度可用性、部分电荷/WBO 可用性、优化收敛判据、SCF 判据、gradient evaluations、energy evaluations、CPU/wall seconds、重试关系、产品 SHA 和错误 `{stage,code,detail,source}`。
 
 `ORCA TERMINATED NORMALLY` 不能单独映射为 `CONVERGED`。最终构型、能量和梯度必须属于同一迭代帧。
+
+### 3.5 `RelaxBackend` 协议
+
+```python
+class RelaxBackend(Protocol):
+    kind: ClassVar[str]            # "local_orca" | "acp" | "fake"
+    def submit(self, request: dict) -> AttemptHandle: ...
+    def recover(self, handle: AttemptHandle) -> AttemptHandle: ...
+    def validate(self, handle: AttemptHandle, request: dict) -> dict: ...  # -> evidence_v1
+```
+
+- `submit`：按 `pes2ts_rp_relax_request_v1` 幂等提交一次松弛 attempt，返回可恢复句柄；`recover`：崩溃/超时后凭句柄取回结果或确认失败，不得重复计算；`validate`：把原始输出整理为 `pes2ts_rp_relax_evidence_v1`，零退出不等于 `CONVERGED`，错帧/缺梯度一律 `PARSER_FAIL`。
+- **实现**：`LocalOrcaRelaxBackend`（`pes2ts_core/integration/local_orca/{request_builder,runner,parser,validator}.py`，**真实**，调用本机 `/opt/orca_6_1_1/orca`，ORCA 6.1.1）；`FakeRelaxBackend`（`pes2ts_core/generation/planning/rp_fake_backend.py`，**仅测试**，证据标 `fake`）。ACP `OrcaConstrainedOpt` 为后续实现，接入时不得改动本协议与 §3.3/§3.4 签名。
+- 协议与两条 schema 由 Wave 0 冻结；业务层（环境/rollout）只依赖 `RelaxBackend`，不依赖具体实现。
 
 ## 4. 信息分区
 

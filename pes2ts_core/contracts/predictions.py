@@ -7,14 +7,7 @@ unavailable.  It is deliberately distinct from any formal decision estimate:
 it carries no chosen action, no execution result, and no success claim.
 """
 
-from __future__ import annotations
-
-from dataclasses import dataclass
-from typing import Final, Mapping, Sequence
-
-from pes2ts_core.contracts import PESNError
-
-PREDICTION_SCHEMA_VERSION: Final[str] = "pesn_teacher_prediction_v1"
+from __future__ import annotationsfrom dataclasses import dataclassfrom typing import Final, Mapping, Sequencefrom pes2ts_core.contracts import PESNErrorPREDICTION_SCHEMA_VERSION: Final[str] = "pesn_teacher_prediction_v1"
 
 CAP_ENCODER: Final[str] = "encoder"
 CAP_PROGRESS: Final[str] = "progress"

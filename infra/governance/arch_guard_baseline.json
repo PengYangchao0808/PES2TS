@@ -3,10 +3,18 @@
   "note": "Three-plate architecture baseline (post-cleanup). 'tolerances' MUST stay empty: G3/G5 are zero-tolerance after archive/legacy deletion and infra slimming. 'grandfathered' lists explicit oversized active-zone modules with a reason; the guard reports stale entries (deleted or shrunken files) that must be pruned, and refuses any new file above 350 lines.",
   "tolerances": [],
   "loc_budget_amendment": {
-    "date": "2026-12-02",
-    "from": 25000,
-    "to": 25500,
-    "reason": "V6.1 eg11_es (E_start reference + ALIGN) wiring; owner-approved (+500), trainer.py untouched"
+    "date": "2026-12-03",
+    "from": 25500,
+    "to": 28000,
+    "reason": "V7.0 RP-RL (owner ruling 2026-12-03, +2,500); per-Wave ledger W0 170 / W1 220 / W2 900 / W3 1,170; no second automatic raise",
+    "history": [
+      {
+        "date": "2026-12-02",
+        "from": 25000,
+        "to": 25500,
+        "reason": "V6.1 eg11_es (E_start reference + ALIGN) wiring; owner-approved (+500), trainer.py untouched"
+      }
+    ]
   },
   "grandfathered": [
     {

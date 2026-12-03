@@ -37,16 +37,17 @@
 | `docs/contracts/PES2TS_contracts_v1.md` | 数据/接口契约总表 |
 | `docs/contracts/PES2TS_ACP字段映射_v1.md` | ACP 字段映射 |
 | `docs/contracts/PES2TS_数据规范与ACP对接优化方案.md` | 数据规范与对接 |
-| [PES2TS RP-RL Contract v1](contracts/PES2TS_RP_RL_Contract_v1.md) | **Active-Normative（仅 V7.0 研究原型）**：固定反应核、ACP Relax 转移、动作概率/Shield、四类记录 schema、信息分区与终止语义；不取代 MoveProcessContract 的 No-Move |
+| [PES2TS RP-RL Contract v1](contracts/PES2TS_RP_RL_Contract_v1.md) | **Active-Normative（仅 V7.0 研究原型；v1.1）**：固定反应核、经 `RelaxBackend` 的 Relax 转移（本地 ORCA 执行器 `LocalOrcaRelaxBackend` 现行，owner 2026-12-03 裁决；ACP 后续）、动作概率/Shield、四类记录 schema、信息分区与终止语义；不取代 MoveProcessContract 的 No-Move |
+| [PES2TS RP-RL Mask Crosswalk v1](contracts/PES2TS_RP_RL_MaskCrosswalk_v1.md) | 三套 mask 显式对照：RP active core vs V6 forward-view key mask vs Classic driver mask（Wave 0 产物） |
 
 ## 现行计划与设计
 
 | 文档 | 说明 |
 |---|---|
-| [PES2TS V7.0 RP-RL 冻结研究方案](plans/PES2TS_V7.0_RP-RL_冻结研究方案_v1.0_20261203.md) | **Frozen-Preregistered（2026-12-03）**：固定反应核+ACP 限制性松弛、单侧 IRC 全曲线教师（κ=0.5）、零初始化等变残差 Actor、特权 Critic、PPO+KL+Flow、Oracle/六臂消融、首批 5K 数据角色与成本模型 |
-| [PES2TS V7.0 代码开发与并行实施计划](plans/PES2TS_V7.0_代码开发与并行实施计划_v1.0_20261203.md) | **Active-Proposed**：三板块文件级落点、Wave 0–4 工作包、四 Agent 并行、PPO 实现断言、PR/DoD 与 LOC 预算 |
-| [PES2TS V7.0 代码体系：位置、规模与复用依赖](plans/PES2TS_V7.0_代码体系_位置规模与复用依赖_v1.0_20261203.md) | **Active-Proposed**：实测 129 文件/25,202 LOC（余 298）、A/B/C/D 复用清单（含 dormant `generation/planning` 认领）、约 4,360 行新增估算、新→旧依赖矩阵、容量方案（推荐 28,000）与 8 步整合顺序 |
-| [PES2TS V7.0 逐层测试与 5K 并行压测方案](plans/PES2TS_V7.0_逐层测试与5K并行压测方案_v1.0_20261203.md) | **Frozen-Preregistered**：L0–L10 测试矩阵、8 smoke→32 Oracle→128→512→5K 扩量门、本机 W 压力矩阵与停止条件、三本 episode 账分账 |
+| [PES2TS V7.0 RP-RL 冻结研究方案](plans/PES2TS_V7.0_RP-RL_冻结研究方案_v1.0_20261203.md) | **Frozen-Preregistered（2026-12-03）**：固定反应核+限制性松弛（执行经本地 ORCA 执行器，owner 2026-12-03 裁决）、单侧 IRC 全曲线教师（κ=0.5）、零初始化等变残差 Actor、特权 Critic、PPO+KL+Flow、Oracle/六臂消融、首批 5K 数据角色与成本模型 |
+| [PES2TS V7.0 代码开发与并行实施计划](plans/PES2TS_V7.0_代码开发与并行实施计划_v1.0_20261203.md) | **Active-Proposed（v1.1）**：三板块文件级落点、`RelaxBackend` 协议与 `pes2ts_core/integration/local_orca/` 本地 ORCA 执行器（owner 2026-12-03 裁决；ACP-RP-1/2/3 延后）、Wave 0–4 工作包、四 Agent 并行、PPO 实现断言、PR/DoD 与 LOC 预算（28,000） |
+| [PES2TS V7.0 代码体系：位置、规模与复用依赖](plans/PES2TS_V7.0_代码体系_位置规模与复用依赖_v1.0_20261203.md) | **Active-Proposed（v1.1）**：实测 129 文件/25,202 LOC，owner 批准 `MAX_ACTIVE_LOC` **28,000**（Wave 台账 170/220/900/1,170）、A/B/C/D 复用清单（含 dormant `generation/planning` 认领）、约 4,360 行新增估算、新→旧依赖矩阵（ORCA 执行由 `local_orca/` 本地执行器承担，ACP 仅模式参考）与 8 步整合顺序 |
+| [PES2TS V7.0 逐层测试与 5K 并行压测方案](plans/PES2TS_V7.0_逐层测试与5K并行压测方案_v1.0_20261203.md) | **Frozen-Preregistered（v1.1）**：L0–L10 测试矩阵、本地 ORCA 8-episode smoke（owner 2026-12-03 裁决）→32 Oracle→128→512→5K 扩量门、24H 窗口熔断规则、本机 W 压力矩阵与停止条件、三本 episode 账分账 |
 | `docs/plans/PES2TS_V5-V7_全阶段研发与Benchmark方案_v2.0_20261121.md` | **路线重规划（Active-Proposed）**：V5 离线架构 Benchmark / V6 真实闭环校准 / V7 RL 成本优化；12 里程碑 + Go/No-Go（V5 章已由下一行 v2.1 细化取代） |
 | `docs/plans/PES2TS_V5_深度模型架构Benchmark方案_v2.1_20261122.md` | **V5 详细实验方案（Active-Proposed）**：14 架构/五大范式、V5.5 轨迹级数据冻结、四测试集 OOD、三层公平对照、122 次训练预算 |
 | `docs/plans/PES2TS_V5后续阶段训练大纲_v1_20261123.md` | **V5 训练执行大纲（Active）**：工作盘点、V5.5 数据地基→V5.8 训练矩阵、122 run 预算、里程碑 Go/No-Go、WSL 稳定性前置与文档同步关系 |

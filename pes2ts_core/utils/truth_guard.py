@@ -102,6 +102,12 @@ SUBPROCESS_IMPORT_ALLOWLIST: Final[tuple[str, ...]] = (
     # argv-only ACP CLI child-process discipline (claim/receipt/log/timeout,
     # idempotent recovery); truth checks still apply to it in full.
     "pes2ts_core/integration/acp/xtb_constraints_transport.py",
+    # V7.0 RP-RL (owner ruling 2026-12-03): the ONLY module outside the ACP
+    # adapters allowed to launch the local ORCA binary.  argv-only child
+    # process (never shell=True) confined to ``pes2ts_core/integration/
+    # local_orca/``; start_new_session + process-group kill; no truth flows.
+    # Truth checks still apply to it in full.
+    "pes2ts_core/integration/local_orca/runner.py",
     # Architecture gate: AST scanner CLI shells out only to `git` (worktree
     # checks) and `python -m ruff` (lint gate); argv-only, never shell=True,
     # no data/truth flows through the child process.  All truth checks still

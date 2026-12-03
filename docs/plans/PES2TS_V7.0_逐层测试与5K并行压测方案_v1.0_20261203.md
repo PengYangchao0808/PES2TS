@@ -4,8 +4,8 @@
 > **层级**：L2 验证执行 / L0–L10 逐层证据链
 > **取代关系**：落实并细化 ADR-0037 的 Gate 0–4；不替代既有全仓测试与物理验证合同
 > **上游依赖**：[RP-RL 冻结研究方案](PES2TS_V7.0_RP-RL_冻结研究方案_v1.0_20261203.md)、[代码开发计划](PES2TS_V7.0_代码开发与并行实施计划_v1.0_20261203.md)、[RP-RL Contract v1](../contracts/PES2TS_RP_RL_Contract_v1.md)、[WSL 内存治理](../infra/PES2TS_WSL稳定运行与内存治理方案_v1_20261122.md)
-> **下游消费者**：四个开发 Agent、ACP 测试方、独立 Benchmark、训练执行者、科学验收者
-> **当前版本**：v1.0 @ 2026-12-03
+> **下游消费者**：四个开发 Agent、本地 ORCA 执行器测试方、独立 Benchmark、训练执行者、科学验收者
+> **当前版本**：v1.1 @ 2026-12-03（owner 裁决：L6 改为本地 ORCA smoke，新增 §0.1 熔断规则与 §8.3 微并发压测）
 
 ## 0. 验收原则与本轮事实
 
@@ -18,6 +18,19 @@
 
 本机实测：Ryzen 9 7950X 16C/32T、63.15 GiB RAM、RTX 4060 Ti 8 GiB、WSL Ubuntu、ORCA 6.1.1 与 `otool_xtb` 可见。核查时宿主 commit 余量约 9.5 GiB，低于重活 <12 GiB 的停止线，故当前不得启动真实压测；先释放宿主内存并满足 preflight。
 
+### 0.1 24H 窗口熔断规则（owner 2026-12-03 裁决）
+
+24H 窗口规模：L6 = 8 条真实 ORCA smoke + 约 32 条轨迹微并发压测（W 扫 1,2,4,8，可选 12）；L7 = 32 Oracle + 128 Frozen-BC；Stage 1 Flow = 2 轮×128；Mini-PPO = 10 iter×B=16 = 160 条轨迹。真实 ORCA 的宿主 preflight：commit 余量 ≥15 GiB。四条熔断：
+
+| 熔断条件 | 动作 |
+|---|---|
+| commit 余量 <12 GiB，或 vmmem >20 GiB，或存在残留 `orca`/`otool_xtb` 进程 | 降 W（回收残留进程后重跑 preflight） |
+| 单 episode 平均 >60 s | 计划减半（episodes 数） |
+| Oracle 阶段约束失败 >20% | 停在 L7，不进入 PPO |
+| 任一物理一致性门（约束/同帧梯度/有限差分）失败 | 回到 L1/L4 |
+
+24H 窗口**不**运行 OptTS+Freq+双向 IRC（L10 解耦）：只持久化候选几何与证据，严格验证由独立链按原节奏执行。
+
 ## 1. L0–L10 总测试矩阵
 
 | 层 | 目标 | 后端/规模 | 必过证据 | 失败后禁止 |
@@ -26,9 +39,9 @@
 | L1 单元数学 | mask、单位、对齐、教师、奖励、GAE、概率手算 | 合成数组 | 手算/边界/typed rejection | 集成测试 |
 | L2 性质/对称 | SO(3)、平移、置换、反 intent、重采样 | property fixtures | 等变/不变/方向一致 | 模型/教师联调 |
 | L3 合同/记录 | 信息隔离、版本、成本、终止、round-trip | 合成记录 | 泄漏哨兵、SHA、删失/成本完整 | rollout |
-| L4 fake 集成 | 全 episode、故障、重试、恢复、on-policy | fake backend | 状态机、幂等、consumed、resume | 真实 ACP |
+| L4 fake 集成 | 全 episode、故障、重试、恢复、on-policy | `FakeRelaxBackend` | 状态机、幂等、consumed、resume | 真实 ORCA |
 | L5 模型/训练 | 冻结 parity、零残差、PPO/Flow 更新 | CPU tiny；GPU smoke | 只训 residual+critic、有限梯度、exact resume | 真实采集 |
-| L6 真实物理 smoke | ACP/ORCA 约束、同帧梯度、成本、取消 | **总共 8 episodes** | 约束/EnGrad/有限差分/收据 | Oracle |
+| L6 真实物理 smoke | 本地 ORCA 约束、同帧梯度、成本、取消、进程回收 | **8 episodes**（W=1×2，W=4×6 含 1 条注入 timeout）+ ~32 条轨迹微并发压测 | 约束/EnGrad/有限差分/收据、无残留进程、二进制 SHA | Oracle |
 | L7 Oracle/BC | 环境可达性与分布偏移 | 32 Oracle + 128 BC | Oracle 报告、成本/收敛/奖励分布 | PPO |
 | L8 RL 可行性/pilot | B/C/D 是否稳定且有增益 | 128 → 512 唯一任务 | 三 seed、配对效应、全成本 | 5K |
 | L9 并行压力 | 可持续 W、吞吐、尾波、宿主稳定性 | fake + 真实 W 扫描 | 效率、P95/P99、资源曲线、停止门 | 正式 W/5K |
@@ -55,10 +68,11 @@ python -m pytest -q tests/v5
 ### 2.2 V7 专项断言
 
 - 新文件 ≤350 行，无 `v7_*.py`、第二 CLI、第二反向站点或历史 import。
-- 当前约 25,202/25,500 的 `data+v5+infra` LOC 余量先释放；容量不足时 L0 直接失败。
+- 当前 `data+v5+infra` LOC 上限已由 owner 批准为 **28,000**（基线 25,202；Wave 台账 170/220/900/1,170）；累计超 28,000 时 L0 直接失败并停止，不做第二次自动加码。
 - 配置拒绝未知字段、`gamma!=1` 的本 campaign 误配、B<1、W<1、`U_max` 缺失、非固定 mask 和无预算运行。
 - `model.kind=rp_rl` 只能经唯一 runner；训练配置含 actor/critic 两个参数组及冻结参数白名单。
-- 新 ACP transport 若使用 `subprocess`，必须通过现有 truth/subprocess 审查白名单，且命令只能指向 ACP CLI，不能指向 ORCA/xTB。
+- **subprocess 白名单**：唯一允许启动 ORCA 的模块是 `pes2ts_core/integration/local_orca/runner.py`，登记于 `truth_guard.SUBPROCESS_IMPORT_ALLOWLIST`；调用必须 argv-only（直接 exec `/opt/orca_6_1_1/orca`），**禁止 `shell=True`**；任何其他模块 import `subprocess`/启动 `orca`/`otool_xtb` 即 L0 失败。
+- Wave 0 六个冻结签名（`select_active_core`、`build_relax_request`、`relax_step`、`teacher_at_step`、`score_trajectory`、`ppo_loss`）与 `contracts/rp_frozen.py` 登记 SHA 一致，漂移即失败。
 
 ## 3. L1：单元与手算测试
 
@@ -167,23 +181,30 @@ python -m pytest -q tests/v5
 - 50+50 与连续 100 iterations 的模型、optimizer、RNG、batch 顺序和记录一致。
 - GPU 单 learner 串行，记录峰值显存；峰值+0.5 GiB 余量不得超过运行时当前空闲显存。
 
-## 8. L6：真实 ACP/ORCA 8-episode smoke
+## 8. L6：本地 ORCA 8-episode smoke 与微并发压测
 
 ### 8.1 前置
 
-- V6 基线、ACP `OrcaConstrainedOpt`、ORCA/otool/xTB 版本和参数 SHA 完整。
-- 宿主重活 preflight OK：commit 余量≥20 GiB，无新增 Event 2004，vmmem 与磁盘安全，cgroup 覆盖全部子进程。
+- V6 基线、`LocalOrcaRelaxBackend`（`pes2ts_core/integration/local_orca/`）、ORCA/`otool_xtb`/xTB 版本完整；preflight 记录 `orca` 与 `otool_xtb` **二进制 SHA256** 与参数 SHA。
+- 宿主重活 preflight OK：**commit 余量 ≥15 GiB**（owner 裁决，取代 v1.0 的 ≥20 GiB），无新增 Event 2004，无残留 `orca`/`otool_xtb` 进程，vmmem 与磁盘安全，cgroup/进程组覆盖全部子进程。
 - 8 条来自 interaction-train，覆盖不同 N、active size、有无 spectator 和预期难易；不追求六臂矩阵。
 
-### 8.2 验收
+### 8.2 验收（8 episodes：W=1×2 → W=4×6）
 
-1. 真实 Cartesian 冻结原子约束 100% 满足；环境原子可松弛。
-2. 最终 XYZ 与梯度文件坐标一致；同构型无约束 EnGrad 交叉验证通过。
-3. 至少 2 个代表结构做中心有限差分，验证数值、符号与单位；步长/容差写入报告。
-4. 若优化输出不能提供未投影梯度，保留最终 EnGrad 且计入每次成本。
-5. 正常、MaxIter、SCF retry、timeout/cancel、parser/结果缺失都有可审计处理；故障可通过 ACP 测试配置注入，不为制造失败破坏正常样本。
-6. 8 episodes 全部有原始 WORK/RESULT 引用、全成本和终态；恢复提交不重复计算。
-7. W 从 1 开始，基本正确后才到 4；任何物理一致性失败均回到 L1/L4，不进入 Oracle。
+1. 先在 W=1 跑 2 条，基本正确后才到 W=4 跑 6 条；W=4 批次中**注入 1 条人为 timeout**，验证 `local_orca/runner.py` 的进程组 kill 生效且**无残留 `otool_xtb`/`orca` 进程**。
+2. 真实 Cartesian 冻结原子约束 100% 满足；环境原子可松弛。
+3. 最终 XYZ 与梯度文件坐标一致；同构型无约束 EnGrad 交叉验证通过。
+4. 至少 2 个代表结构做中心有限差分，验证数值、符号与单位；步长/容差写入报告。
+5. 若优化输出不能提供未投影梯度，保留最终 EnGrad 且计入每次成本。
+6. 正常、MaxIter、SCF retry、timeout/cancel、parser/结果缺失都有可审计处理；故障可通过 `runner.py` 测试参数注入，不为制造失败破坏正常样本。
+7. 8 episodes 全部有原始 WORK/RESULT 引用、全成本和终态；恢复提交不重复计算；exit 0 不被当作 CONVERGED。
+8. 任何物理一致性失败均回到 L1/L4，不进入 Oracle。
+
+### 8.3 微并发压测（~32 条轨迹）
+
+- 规模：约 32 条轨迹，`OMP_NUM_THREADS=MKL_NUM_THREADS=OPENBLAS_NUM_THREADS=1`，每实例 1 CPU/1 thread；W 扫 1,2,4,8，**W=12 仅在 commit 余量 >18 GiB 时可选**。
+- 锁定 `W*` 的条件：并行效率 ≥70%（相对 W=1）、vmmem <20 GiB、commit 余量 ≥15 GiB、无 OOM/Event 2004/残留进程；取满足条件的高吞吐档。
+- 任一 §0.1 熔断触发即降 W 并记录；该级结果只用于锁定 24H 窗口的正式 W，不报告科学收益。
 
 ## 9. L7：32 Oracle 与 128 Frozen-BC
 
@@ -200,6 +221,8 @@ python -m pytest -q tests/v5
 在 128 个唯一任务上采集冻结 BC，得到实际 \(\bar T,\bar K,\bar t_g\)、内存、收敛、教师误差、PROCESS 误差和奖励尺度。冻结 `C_ref/l_max/h_s/window`、候选规则和后续预算。
 
 Stage 1 先做 3×128 train episodes；只有预注册改善条件满足才做第 4–5 轮。V7-A/V7-B 报告分开，在线 Flow 若已足够，允许直接得出“不必 PPO”。
+
+> **24H 窗口口径（owner 裁决）**：L7 规模不变（32 Oracle + 128 Frozen-BC），但 24H 窗口内 Stage 1 只做 **2 轮×128**，Mini-PPO 为 **10 iter×B=16 = 160 条轨迹**；Oracle 约束失败 >20% 即停在 L7。
 
 ## 10. L8：128 可行性、512 pilot 与统计
 
@@ -239,7 +262,7 @@ Stage 1 先做 3×128 train episodes；只有预注册改善条件满足才做�
 
 \[
 w_{\rm mem}=\left\lfloor\frac{M_{\rm cap}-M_{\rm base}-M_{\rm learner}-M_{\rm IO}}{M_{\rm worker,p95}}\right\rfloor,
-\qquad W_{\rm chosen}=\min(W_{\rm CPU},w_{\rm mem},W_{\rm ACP},W_{\rm IO}).
+\qquad W_{\rm chosen}=\min(W_{\rm CPU},w_{\rm mem},W_{\rm backend},W_{\rm IO}).
 \]
 
 cgroup 必须覆盖 ORCA、`otool_xtb` 及全部 helper；OMP/MKL/OpenBLAS/NumExpr=1。每 worker 独立 scratch、日志、进程组和取消句柄。
@@ -333,7 +356,7 @@ outputs/v7/<campaign>/<stage>/
 ### Gate 0 数据与物理
 
 - [ ] 原子映射、电荷、多重度、反应图、RP/参考 mask 一致
-- [ ] ORCA/otool/xTB/ACP/seed/参数/配置 SHA 冻结
+- [ ] ORCA/otool_xtb/xTB 二进制 SHA、seed/参数/配置 SHA 冻结；`local_orca/runner.py` 为唯一 ORCA 启动点
 - [ ] 真实冻结约束、单位、同帧 EnGrad、有限差分通过
 - [ ] 旋转、平移、置换、反 intent 与重采样通过
 - [ ] 全尝试成本、版本与 provenance 完整

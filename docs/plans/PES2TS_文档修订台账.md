@@ -1,5 +1,21 @@
 # PES2TS 文档修订台账（协同性）
 
+## 2026-12-03 增量登记：Owner 裁决变更（本地 ORCA 执行器 + LOC 28,000）与 Wave 0 落档
+
+- **裁决来源**：仓库所有者 2026-12-03 正式裁决，变更 V7.0（RP-RL）执行边界；基线 commit `299a27f`。
+- **ADR-0037 v1.1**（[链接](../design/decisions/ADR-0037-V7.0-RP-RL物理闭环与首批5K实验.md)）：D3 变更——保持 PES2TS 独立性，**移除**外部 ACP（`OrcaConstrainedOpt` / ACP-RP-1/2/3）作为 V7.0 阻塞前置；高频内环 `relax_step` 由 `pes2ts_core/integration/local_orca/` 的轻量本地执行器 `LocalOrcaRelaxBackend`（`request_builder.py` / `runner.py` / `parser.py` / `validator.py`，各 ≤350 行）调用本机 `/opt/orca_6_1_1/orca`（ORCA 6.1.1，WSL Ubuntu）；`RelaxBackend` 协议与 `pes2ts_rp_relax_request_v1` / `pes2ts_rp_relax_evidence_v1` 签名不变，ACP 可后续作为另一实现接入。此为 owner 批准、仅限本机 V7.0 研究原型的宪法 R3 有界例外；ADR-0036 三板块、core 禁 torch 与其余红线不变。最终 L10 验证解耦：24H 窗口不跑 OptTS+Freq+双向 IRC，只持久化候选几何与证据。
+- **LOC 扩容批准**：G6 约束区（`pes2ts_data` + `pes2ts_v5` + `infra`）`MAX_ACTIVE_LOC` 一次性 25,500 → **28,000**（+2,500），按 Wave 记账 W0 170 / W1 220 / W2 900 / W3 1,170；禁止把 v5 代码塞进 `pes2ts_core` 规避 G6；累计超 28,000 即停止报告，无第二次自动加码。`infra/governance/arch_guard.py` 常量同步为 28,000（代码侧，非本台账编辑）。
+- **Contract v1.1**（[链接](../contracts/PES2TS_RP_RL_Contract_v1.md)）：§1 正式物理转移改由 `RelaxBackend` 实现产出（`LocalOrcaRelaxBackend` 现行，ACP 后续；fake 必须标记）；§3.3 执行由后端决定；新增 §3.5 `RelaxBackend` 协议（submit/recover/validate；实现 `LocalOrcaRelaxBackend` 真实、`FakeRelaxBackend` 仅测试）。
+- **代码体系 v1.1**（[链接](PES2TS_V7.0_代码体系_位置规模与复用依赖_v1.0_20261203.md)）：§0 LOC 28,000 已批准与 Wave 台账；§2.2 ACP 行改为仅模式参考；§3.1 `g1/rp_active_core.py`→`g1/active_core.py`，`integration/acp/rp_relax_*.py` 三行替换为 `integration/local_orca/{request_builder,runner,parser,validator}.py`（~140/~200/~150/~170）；§3.3 `training/advantages.py`→`training/gae.py`；§8/§9 改为本地 ORCA 执行器边界与风险；§6 以 28,000 为基准。
+- **开发计划 v1.1**（[链接](PES2TS_V7.0_代码开发与并行实施计划_v1.0_20261203.md)）：§1 第 6 条改为 `RelaxBackend` 边界；§2 两实现说明与六签名冻结；§3.1 owner A 的 local_orca 四文件；ACP-RP-1/2/3 改为延后说明（不阻塞 V7.0）；Wave 1 新增 24H 窗口规模与熔断。
+- **测试方案 v1.1**（[链接](PES2TS_V7.0_逐层测试与5K并行压测方案_v1.0_20261203.md)）：新增 §0.1 四条熔断（commit<12 GiB / vmmem>20 GiB / 残留 orca·otool_xtb → 降 W；>60 s/episode → 减半；Oracle 约束失败>20% → 停 L7）；§2.2 唯一 ORCA 启动模块为 `local_orca/runner.py`（`SUBPROCESS_IMPORT_ALLOWLIST`，argv-only，禁 `shell=True`）；§8 L6 改为本地 ORCA smoke（W=1×2 → W=4×6 含 1 条注入 timeout）、preflight commit ≥15 GiB、记录 `orca`/`otool_xtb` 二进制 SHA；新增 §8.3 微并发压测（~32 条，W=1,2,4,8，W=12 仅 commit>18 GiB）；§9 注明 24H 内 Stage 1 = 2 轮×128、Mini-PPO = 10 iter×B=16。
+- **Wave 0 新增产物登记**：`pes2ts_core/contracts/rp_actions.py`、`rp_records.py`、`rp_relax.py`、`rp_frozen.py`；`pes2ts_core/generation/planning/rp_fake_backend.py`；`data/manifests/v7_rl_pilot_5k_v1.json`；[PES2TS RP-RL Mask Crosswalk v1](../contracts/PES2TS_RP_RL_MaskCrosswalk_v1.md)（三套 mask 显式对照：RP active core vs V6 forward-view key mask vs Classic driver mask）。
+- **六个冻结签名（Wave 0）**：`select_active_core`、`build_relax_request`、`relax_step`、`teacher_at_step`、`score_trajectory`、`ppo_loss`（`pes2ts_core/contracts/rp_frozen.py::assert_frozen_signature` 机器校验）。
+- **5K cohort 复核结论（`data/manifests/v7_rl_pilot_5k_v1.json`）**：5,000 唯一 ID、50K 严格前缀、dev/confirm 交集 0、父 SHA `c0d2cb2a…f3`、ids SHA `8e6b85f4…bc` 全部复算通过；**当前 crosswalk 下 canonical reaction groups = 5,000（`crg_id == curve_id`），历史记录 4,994 不可复现**，统计单位按 5,000 组登记并注明 4,994 为陈旧值；seed 17 内层 80/20 切分 4,000/1,000（`v53mp_pool_split`，curve 级隔离，因 crg 1:1 故 CRG 隔离成立）。
+- **文件落点更正**：活跃核模块 `pes2ts_core/g1/active_core.py`（非 `rp_active_core.py`）；GAE 模块 `pes2ts_v5/training/gae.py`（非 `advantages.py`）；Agent A 拥有 `local_orca/` 与物理；B 拥有 IRC 教师；C 拥有 RL 引擎；D 拥有 cohort/cost/benchmark。
+- **同步**：`docs/README.md` 四条 V7.0 行描述改为本地 ORCA 执行器，并在 RP-RL Contract 行后新增 Mask Crosswalk 行。
+- **边界**：本条只登记文档与裁决；V7.0 能力仍 `unknown`，`new_QC_calls=0`。
+
 ## 2026-12-03 增量登记：V7.0 代码体系（位置、规模、复用与依赖整合）
 
 - **新增** [PES2TS V7.0 代码体系：位置规模与复用依赖](PES2TS_V7.0_代码体系_位置规模与复用依赖_v1.0_20261203.md)（**Active-Proposed**）：实测活跃区 129 文件 / **25,202 LOC** / 上限 25,500（余 298，单文件 350）；A/B/C/D 四类复用清单（A 直接 import、B 适配、C 仅参考、D 禁止）；指出 `pes2ts_core/generation/planning/` 的 `direct_mdp`/`direct_environment`/`policy_adapter` 约 3,200 行为 **dormant（未接线、无测试）**，V7 以“认领+补测试”复用；文件级新增约 **4,360 行**（core 1,900 / data 390 / v5 2,070 含小改 90），受 G6 约束 2,460 行；容量方案推荐 owner 一次性 25,500→**28,000** 并分 Wave 台账；给出新→旧依赖矩阵、分层依赖图、8 步整合顺序、冲突去重与风险登记。

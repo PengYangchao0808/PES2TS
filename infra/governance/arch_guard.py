@@ -146,7 +146,10 @@ SIZE_ZONES = ("pes2ts_data", "pes2ts_v5", "infra")
 
 #: G6 limits (anti-fork / size discipline).
 MAX_FILE_LINES = 350
-MAX_ACTIVE_LOC = 25_500  # 2026-12-02 owner-approved +500: V6.1 eg11_es (E_start reference + ALIGN) wiring
+MAX_ACTIVE_LOC = 28_000  # 2026-12-03 owner-approved +2,500 (25,500 -> 28,000): V7.0 RP-RL
+# Wave ledger (owner ruling 2026-12-03): W0 170 / W1 220 / W2 900 / W3 1,170 new
+# G6-constrained LOC.  No second automatic raise: exceeding 28,000 stops expansion.
+# 2026-12-02 owner-approved +500: V6.1 eg11_es (E_start reference + ALIGN) wiring
 MAX_GRANDFATHERED = 40  # keep the grandfather list short and explicit
 
 #: ``v55_*`` .. ``v59_*`` / ``v563_*`` (V5.5+ sub-campaigns) and ``v6_*`` ..
