@@ -1,0 +1,64 @@
+# V6.1 dual-decoder M00 — MOVE capacity-matched baseline (eg11 matrix).
+#
+# M00 = `qc_groups: []` on the eg11-widened M1 (38,904 params; the QC input
+# columns exist for capacity matching but every mask is false, so the QC path
+# contributes exact zeros).  Fresh, deterministic re-init encoder
+# (`CoarseEncoder.from_seed(seed)`, checkpoint_origin=re_derived_reference) —
+# historically produced V5.4.3 checkpoints are void and MUST NOT be restored.
+#
+# Smoke:   python -m pes2ts_v5.runner smoke --config config/experiments/dual_decoder_qc_m00.yaml
+# Screening: python -m pes2ts_v5.runner train --config config/experiments/dual_decoder_qc_m00.yaml --max-updates 9575
+#
+# The `graph_provider: synthetic` source makes this file smoke-runnable without
+# the deleted historical assets.  A real eg11 run switches `data` to the frozen
+# store + paired cohort manifest (W1 assets) and keeps everything else fixed:
+#   store_manifest: "idx_v2:/pes2ts_data/v53mp_50k_data/idx_v2"
+#   split_policy: frozen_crg_50k
+#   graph_provider: cohort
+#   cohort_manifest: "<paired-cohort-manifest.json>"
+#   qc_feature_manifest: "<feature-manifest.json>"
+experiment_id: dual-decoder-qc-eg11-m00-s17
+seed: 17
+
+data:
+  store_manifest: data/interim/v5_synthetic_smoke
+  split_policy: synthetic_fixture
+  graph_provider: synthetic
+  cohort_manifest: null
+  qc_feature_manifest: null
+
+model:
+  kind: dual_decoder
+  track: move
+  decoder: M0
+  encoder: descriptor
+  encoder_checkpoint: null
+  encoder_expected_sha256: null
+  move_checkpoint: null
+  process_checkpoint: null
+  qc_schema: eg11
+  qc_groups: []
+
+loss:
+  components:
+    - {name: dual_decoder_move, weight: 1.0}
+
+training:
+  batch_size: 4
+  lr: 0.0003
+  weight_decay: 0.0001
+  grad_clip: 1.0
+  grad_accum: 1
+  amp: false
+  optimizer: {name: adamw}
+  callbacks: [checkpoint_best, cost_ledger, provenance_ledger, log]
+  device: cpu
+  max_updates: 200
+  warmup_updates: 10
+  val_every_updates: 100
+  checkpoint_every_updates: 100
+
+evaluation:
+  splits: [valid]
+  ood: []
+  cpu_benchmark: false

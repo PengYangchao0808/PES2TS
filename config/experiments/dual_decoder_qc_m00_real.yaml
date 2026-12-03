@@ -1,0 +1,59 @@
+# V6.1 dual-decoder M00 — REAL-DATA variant (fresh M00 control, eg11 matrix).
+#
+# One-command launch after the real assets land:
+#   python -m pes2ts_v5.runner train --config config/experiments/dual_decoder_qc_m00_real.yaml \
+#       --out-dir outputs/v61/runs/m00-real-s17 --max-updates 9575
+#
+# Required assets (all produced by the V6.1 pipeline; historical .pt is void):
+#   * forward-view cohort manifest (W2 exporter): records with real `array_file`
+#     npz per position + supervision arrays;
+#   * stage-2 QC feature store (W1: build_hot_tensors over the slot dump);
+#   * new A0 encoder checkpoint trained inside this engine
+#     (`checkpoint_origin=new_version_a0_pretrain`, 3 seeds frozen).
+# Until those exist the runner fails closed with DATA_SOURCE_UNREACHABLE — it
+# never fabricates assets or restores the deleted V5.4.3 checkpoints.
+experiment_id: dual-decoder-qc-eg11-m00-real-s17
+seed: 17
+
+data:
+  store_manifest: "idx_v2:/pes2ts_data/v53mp_50k_data/idx_v2"
+  split_policy: frozen_crg_50k
+  graph_provider: cohort
+  cohort_manifest: outputs/v61/cohort/cohort_manifest_final.json
+  qc_feature_manifest: outputs/v61/cohort/v61_eg11_pool50k_eg11_v2/feature_manifest.json
+
+model:
+  kind: dual_decoder
+  track: move
+  decoder: M0
+  encoder: descriptor
+  encoder_checkpoint: outputs/v61/a0_new/a0_seed17.pretrain.pt
+  encoder_expected_sha256: null
+  move_checkpoint: null
+  process_checkpoint: null
+  qc_schema: eg11
+  qc_groups: []
+
+loss:
+  components:
+    - {name: dual_decoder_move, weight: 1.0}
+
+training:
+  batch_size: 32
+  lr: 0.0003
+  weight_decay: 0.0001
+  grad_clip: 1.0
+  grad_accum: 1
+  amp: false
+  optimizer: {name: adamw}
+  callbacks: [checkpoint_best, cost_ledger, provenance_ledger, log]
+  device: cpu
+  max_updates: 9575
+  warmup_updates: 400
+  val_every_updates: 100
+  checkpoint_every_updates: 500
+
+evaluation:
+  splits: [valid]
+  ood: []
+  cpu_benchmark: false

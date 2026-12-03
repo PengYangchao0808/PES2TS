@@ -1,0 +1,60 @@
+# V6.1 NEW A0 pretraining run (option ii: joint encoder + PROCESS head).
+#
+# Purpose: train a deterministic A0 encoder inside the single engine; after the
+# run the encoder state is extracted/frozen with
+# `checkpoint_origin=new_version_a0_pretrain` and used as the warm start for the
+# fresh M00/P00 eg11 controls.  Historical V5.4.3 weights are void and never
+# restored.
+#
+# Data: the W1 seed-17 A0 pilot (8,192 inner-train / 2,048 inner-val pool
+# positions, PROCESS supervision real from idx_v2 labels).  This pilot has NO
+# frozen MOVE teacher labels, so only the PROCESS track is valid here.
+#
+# Launch: python -m pes2ts_v5.runner train --config config/experiments/a0_pretrain_s43.yaml \
+#             --out-dir outputs/v61/a0_new/run_s43 --max-updates 9575
+experiment_id: a0-pretrain-p3-s43
+seed: 43
+
+data:
+  store_manifest: "idx_v2:/pes2ts_data/v53mp_50k_data/idx_v2"
+  split_policy: frozen_crg_50k
+  graph_provider: cohort
+  cohort_manifest: /pes2ts_datastore/03_feature_cache/v61_eg11_pool50k_frame_v1/forward_views/cohort_manifest_s43.json
+  qc_feature_manifest: null
+
+model:
+  kind: dual_decoder
+  track: process
+  decoder: P3
+  encoder: descriptor
+  encoder_checkpoint: null
+  encoder_expected_sha256: null
+  move_checkpoint: null
+  process_checkpoint: null
+  qc_schema: none
+  qc_groups: []
+
+loss:
+  components:
+    - {name: dual_decoder_process, weight: 1.0}
+
+training:
+  batch_size: 32
+  lr: 0.0003
+  weight_decay: 0.0001
+  grad_clip: 1.0
+  grad_accum: 1
+  amp: false
+  optimizer: {name: adamw}
+  callbacks: [checkpoint_best, cost_ledger, provenance_ledger, log]
+  device: cpu
+  cpu_threads: 24
+  max_updates: 9575
+  warmup_updates: 400
+  val_every_updates: 100
+  checkpoint_every_updates: 500
+
+evaluation:
+  splits: [valid]
+  ood: []
+  cpu_benchmark: false

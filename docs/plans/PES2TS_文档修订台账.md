@@ -1,5 +1,25 @@
 # PES2TS 文档修订台账（协同性）
 
+## 2026-12-03 增量登记：V7.0 代码体系（位置、规模、复用与依赖整合）
+
+- **新增** [PES2TS V7.0 代码体系：位置规模与复用依赖](PES2TS_V7.0_代码体系_位置规模与复用依赖_v1.0_20261203.md)（**Active-Proposed**）：实测活跃区 129 文件 / **25,202 LOC** / 上限 25,500（余 298，单文件 350）；A/B/C/D 四类复用清单（A 直接 import、B 适配、C 仅参考、D 禁止）；指出 `pes2ts_core/generation/planning/` 的 `direct_mdp`/`direct_environment`/`policy_adapter` 约 3,200 行为 **dormant（未接线、无测试）**，V7 以“认领+补测试”复用；文件级新增约 **4,360 行**（core 1,900 / data 390 / v5 2,070 含小改 90），受 G6 约束 2,460 行；容量方案推荐 owner 一次性 25,500→**28,000** 并分 Wave 台账；给出新→旧依赖矩阵、分层依赖图、8 步整合顺序、冲突去重与风险登记。
+- **同步**：`docs/README.md` 现行计划表新增本文件行；V7.0 代码开发计划 §1 增加本文件指针。
+
+## 2026-12-03 增量登记：V7.0 RP-RL 物理闭环方案固化（ADR + 合同 + 研究/代码/测试三件套）
+
+- **新增 ADR** [ADR-0037 V7.0 RP-RL 物理闭环与首批 5K 实验](../design/decisions/ADR-0037-V7.0-RP-RL物理闭环与首批5K实验.md)（**Accepted**）：冻结 V7.0 唯一研究变量（固定反应核+ACP 限制性松弛+Residual MOVE RL）、ACP `OrcaConstrainedOpt` 执行边界、独立 RP-RL episode 语义、5K 数据角色（RL 交互/开发集合，非独立测试集）、逐级压测与 V6 前置门；取代全阶段方案 v2.0 的 V7.0–V7.3 版本分工。
+- **新增合同** [PES2TS RP-RL Contract v1](../contracts/PES2TS_RP_RL_Contract_v1.md)（**Active-Normative**，仅 V7.0 研究原型）：约化势能面与三种位移、`pes2ts_rp_relax_request_v1` / `evidence_v1`、action 概率与非法动作 typed rejection、四类记录（Transition/Teacher/Episode/ValidationCost）、Actor/Critic/Teacher 信息分区、状态机与 terminated/truncated 语义。
+- **新增研究方案** [PES2TS V7.0 RP-RL 冻结研究方案](PES2TS_V7.0_RP-RL_冻结研究方案_v1.0_20261203.md)（**Frozen-Preregistered**）：单侧 IRC 全曲线教师（κ=0.5，切向+纠偏）、因果/全局配准分离、零初始化等变残差高斯策略、特权 Critic、PPO+KL+Flow 损失与超参、Oracle/六臂消融、5K cohort 身份与成本模型（5K 全量单遍约 180 万梯度调用/250 CPU 核时的草案估算）、版本边界。
+- **新增代码计划** [PES2TS V7.0 代码开发与并行实施计划](PES2TS_V7.0_代码开发与并行实施计划_v1.0_20261203.md)（**Active-Proposed**）：把原草案独立 `physics/rl/benchmark` 目录映射到 `pes2ts_core`/`pes2ts_data`/`pes2ts_v5` 三板块，冻结四个跨模块接口、文件级 owner 与 Wave 0–4、PPO 十项实现断言、PR 顺序与四级 DoD；明确不新增第二 CLI/训练器/直启 ORCA；W0 前置 LOC 预算（当前约 25,202/25,500）与 frozen adapter/mask 对齐。
+- **新增测试方案** [PES2TS V7.0 逐层测试与 5K 并行压测方案](PES2TS_V7.0_逐层测试与5K并行压测方案_v1.0_20261203.md)（**Frozen-Preregistered**）：L0–L10 逐层门、真实 ORCA 8-episode smoke 与 EnGrad/有限差分、32 Oracle、128/512 三 seed 扩量门、本机 W=1/2/4/8/12/14/16 压力矩阵与 70% 效率/资源停止线、5K 预算签认与独立 OptTS/Freq/IRC 验收。
+- **关键事实核验**：5K 名单为 50K 的严格前缀（5,000 唯一 ID，`sha256("\n".join(ids))` = `8e6b85f4…bc`；父 manifest `c0d2cb2a…f3`），与 dev 589/confirm 2,000 交集为 0；历史记录 4,994 canonical groups，Wave 0 须按当前 crosswalk 复核；本机实际 ORCA 为 6.1.1（`/opt/orca_6_1_1/orca`），方案按实测版本锁定。
+- **评审修正已入文**：PPO 整轮冻结旧策略、越界拒绝不 clamp、SCF 减半作为环境 attempt、Stage 1 为 DAgger 式监督（非 PPO on-policy）、σ 为每 Cartesian 分量、固定 σ 无 entropy 梯度、frozen `eval+no_grad` adapter、RP/forward-view/Classic mask 对齐、在线能量参考禁用 `eg11/x0`、`integration/validation.py` 的 DFT preparation 仍为 absent。
+- **边界**：本轮只新增/同步文档，未改代码、未启动真实 ORCA/PPO、未读取 confirm/真值、`new_QC_calls=0`；V7.0 能力仍 `unknown`，G–V campaign 注册与预算签认属 Wave 0。
+
+## 2026-11-24 增量登记：V6.1 开发与实验执行方案
+
+- 新增 [V6.1 开发设计文档](PES2TS_V6.1_开发设计文档_v1.0_20261124.md) 和 [V6.1 开发与训练执行清单](PES2TS_V6.1_开发与训练执行清单_v1.0_20261124.md)，状态均为 **Active-Proposed**。登记 50k 池有效 xTB 帧交集、WBO/部分电荷缺口、固定双轨架构的 11 组零重算路线及条件式 13 组路线。评测资产补齐与访问按设计门禁放行。同步 `docs/README.md`。
+
 ## 2026-11-24 增量登记：科学叙事与论文技术总纲 v1 入库（科研叙事母版）
 
 - **新增** [PES2TS 科学叙事与论文技术总纲 v1](../design/PES2TS_科学叙事与论文技术总纲_v1_20261124.md)（**Active-Proposed**，L2 执行层 / 科学叙事与对外表达）。定位：论文、组会/答辩报告与对外介绍的**科学主线母版**；不引入新规范、不升级任何能力声明。

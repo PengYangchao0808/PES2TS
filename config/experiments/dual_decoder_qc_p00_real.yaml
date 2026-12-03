@@ -1,0 +1,56 @@
+# V6.1 dual-decoder P00 — REAL-DATA variant (fresh P00 control, eg11 matrix).
+#
+# One-command launch after the real assets land:
+#   python -m pes2ts_v5.runner train --config config/experiments/dual_decoder_qc_p00_real.yaml \
+#       --out-dir outputs/v61/runs/p00-real-s17 --max-updates 9575
+#
+# Assets are the SAME as dual_decoder_qc_m00_real.yaml (see that header):
+# W2 forward-view cohort manifest, W1 stage-2 eg11 store, new A0 encoder
+# checkpoints (`new_version_a0_pretrain`).  `encoder_expected_sha256` can be
+# pinned once the A0 checkpoint SHA is frozen; null keeps the strict-load
+# shape audit but not the SHA pin.
+experiment_id: dual-decoder-qc-eg11-p00-real-s17
+seed: 17
+
+data:
+  store_manifest: "idx_v2:/pes2ts_data/v53mp_50k_data/idx_v2"
+  split_policy: frozen_crg_50k
+  graph_provider: cohort
+  cohort_manifest: outputs/v61/cohort/cohort_manifest_final.json
+  qc_feature_manifest: outputs/v61/cohort/v61_eg11_pool50k_eg11_v2/feature_manifest.json
+
+model:
+  kind: dual_decoder
+  track: process
+  decoder: P0
+  encoder: descriptor
+  encoder_checkpoint: outputs/v61/a0_new/a0_seed17.pretrain.pt
+  encoder_expected_sha256: null
+  move_checkpoint: null
+  process_checkpoint: null
+  qc_schema: eg11
+  qc_groups: []
+
+loss:
+  components:
+    - {name: dual_decoder_process, weight: 1.0}
+
+training:
+  batch_size: 32
+  lr: 0.0003
+  weight_decay: 0.0001
+  grad_clip: 1.0
+  grad_accum: 1
+  amp: false
+  optimizer: {name: adamw}
+  callbacks: [checkpoint_best, cost_ledger, provenance_ledger, log]
+  device: cpu
+  max_updates: 9575
+  warmup_updates: 400
+  val_every_updates: 100
+  checkpoint_every_updates: 500
+
+evaluation:
+  splits: [valid]
+  ood: []
+  cpu_benchmark: false

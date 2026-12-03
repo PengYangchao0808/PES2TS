@@ -1,23 +1,3 @@
-"""Decorator-based model registry — the **only** model-assembly path.
-
-Every runnable model is ``encoder + core + head``.  This module:
-
-* registers the 14 existing memory cores (M01..M14) **and** stable algorithm
-  aliases (``gru``, ``lstm``, ``causal_tcn``, ``s4d``, ...) by importing the
-  existing classes — no architecture code is duplicated here;
-* registers the existing encoders (``descriptor``, ``stregnn_v2``) and heads
-  (``multi_head``);
-* declares, per core/encoder, the batch fields it requires
-  (``REQUIRED_FIELDS`` / :func:`required_fields_for`);
-* builds models from :class:`~pes2ts_v5.configs.schema.ModelConfig` via
-  :func:`build_model_from_config`.
-
-Honest-capability note: ``stregnn_v2`` is registered for completeness but its
-``forward`` needs padded atom tensors (``coords``/``atom_types``/``atom_mask``)
-that the current V5.5-style trajectory batch does not ship.  Requesting it raises
-:class:`ModelBuildError` with ``code="ENCODER_INPUT_CONTRACT_MISMATCH"`` rather
-than fabricating atom data.
-"""
 
 from __future__ import annotations
 
@@ -39,24 +19,15 @@ from pes2ts_v5.models.v5_model import V5Model
 if TYPE_CHECKING:  # pragma: no cover - typing only (no import cycle at runtime)
     from pes2ts_v5.configs.schema import ModelConfig
 
-#: fields every trajectory batch for this engine provides
 BASE_BATCH_FIELDS: frozenset[str] = frozenset({"frame_feats", "static_feats", "lengths"})
-#: extra field required by time-aware (irregular-sampling) cores
 TIME_AWARE_FIELDS: frozenset[str] = frozenset({"delta_s"})
 
-
 class ModelBuildError(RuntimeError):
-    """Typed model-assembly failure (``code`` is stable for callers/tests)."""
 
     def __init__(self, code: str, message: str):
         super().__init__(f"[{code}] {message}")
         self.code = str(code)
         self.message = str(message)
-
-
-# ---------------------------------------------------------------------------
-# Specs + registries
-# ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
 class CoreSpec:
@@ -69,7 +40,6 @@ class CoreSpec:
     aliases: tuple[str, ...] = ()
     simplified: bool = False
 
-
 @dataclass(frozen=True)
 class EncoderSpec:
     name: str
@@ -77,10 +47,8 @@ class EncoderSpec:
     required_fields: frozenset[str]
     description: str
     builder: Callable[..., Any]
-    #: ``False`` = cannot consume the current V5 trajectory batch yet
     trainable_on_v5_batch: bool = True
     aliases: tuple[str, ...] = ()
-
 
 @dataclass(frozen=True)
 class HeadSpec:
@@ -90,14 +58,12 @@ class HeadSpec:
     description: str
     aliases: tuple[str, ...] = ()
 
-
 CORE_REGISTRY: dict[str, CoreSpec] = {}
 ENCODER_REGISTRY: dict[str, EncoderSpec] = {}
 HEAD_REGISTRY: dict[str, HeadSpec] = {}
 _CORE_ALIASES: dict[str, str] = {}
 _ENCODER_ALIASES: dict[str, str] = {}
 _HEAD_ALIASES: dict[str, str] = {}
-
 
 def _register_alias(table: dict[str, str], alias: str, canonical: str,
                     registry: Mapping[str, Any], kind: str) -> None:
@@ -110,7 +76,6 @@ def _register_alias(table: dict[str, str], alias: str, canonical: str,
         raise ValueError(f"{kind} alias {key!r} collides with a canonical name")
     table[key] = canonical
 
-
 def register_core(
     name: str,
     *,
@@ -121,12 +86,6 @@ def register_core(
     description: str = "",
     simplified: bool = False,
 ):
-    """Register a memory core class under ``name`` (canonical id) + aliases.
-
-    On registration the class gains ``REQUIRED_FIELDS`` (a ``frozenset`` of batch
-    keys it needs), which is the per-model declaration consumed by
-    :func:`required_fields_for`.
-    """
     canonical = str(name).strip().upper()
 
     def _decorator(cls: type) -> type:
@@ -152,7 +111,6 @@ def register_core(
 
     return _decorator
 
-
 def register_encoder(
     name: str,
     *,
@@ -162,7 +120,6 @@ def register_encoder(
     trainable_on_v5_batch: bool = True,
     aliases: Iterable[str] = (),
 ):
-    """Register an encoder class (``builder`` maps config knobs -> module)."""
     canonical = str(name).strip().lower()
 
     def _decorator(cls: type) -> type:
@@ -185,7 +142,6 @@ def register_encoder(
 
     return _decorator
 
-
 def register_head(
     name: str,
     *,
@@ -193,7 +149,6 @@ def register_head(
     description: str = "",
     aliases: Iterable[str] = (),
 ):
-    """Register a prediction-head factory."""
     canonical = str(name).strip().lower()
 
     def _decorator(cls: type) -> type:
@@ -210,11 +165,6 @@ def register_head(
         return cls
 
     return _decorator
-
-
-# ---------------------------------------------------------------------------
-# Registration of the existing implementations (no code duplication)
-# ---------------------------------------------------------------------------
 
 def _register_builtin_cores() -> None:
     from pes2ts_v5.models.cores import (
@@ -237,7 +187,6 @@ def _register_builtin_cores() -> None:
         XLSTMSmall,
     )
 
-    # (canonical id, class, aliases, extra batch fields)
     table = (
         ("M01", StatelessMLP, ("stateless_mlp", "mlp"), ()),
         ("M02", WindowMLP, ("window_mlp", "window"), ()),
@@ -264,9 +213,7 @@ def _register_builtin_cores() -> None:
             stateful=bool(meta.get("stateful", False)),
             required_fields=extra_fields, description=description,
             simplified=bool(meta.get("simplified", False)))(cls)
-    # the canonical ids must stay usable as the class-registry keys too
     assert set(CORE_CLASSES) <= set(CORE_REGISTRY), "core id mismatch"
-
 
 def _register_builtin_encoders() -> None:
     from pes2ts_v5.models.encoders import DescriptorEncoder, StarEGNNv2Encoder
@@ -285,12 +232,10 @@ def _register_builtin_encoders() -> None:
                     "V5.5-style trajectory batch does not ship",
         trainable_on_v5_batch=False, aliases=("egnn", "stregnn"))(StarEGNNv2Encoder)
 
-
 def _register_builtin_heads() -> None:
     register_head(
         "multi_head", factory=lambda **kw: MultiHead(**kw),
         description="Move / Process / Trust multi-head (existing MultiHead)")(MultiHead)
-
 
 def _bootstrap() -> None:
     if CORE_REGISTRY:
@@ -299,16 +244,9 @@ def _bootstrap() -> None:
     _register_builtin_encoders()
     _register_builtin_heads()
 
-
 _bootstrap()
 
-
-# ---------------------------------------------------------------------------
-# Name resolution
-# ---------------------------------------------------------------------------
-
 def resolve_core_name(name: str) -> str:
-    """Resolve ``M04`` / ``m04`` / ``gru`` to the canonical id; ``KeyError`` else."""
     text = str(name).strip()
     if text.upper() in CORE_REGISTRY:
         return text.upper()
@@ -317,7 +255,6 @@ def resolve_core_name(name: str) -> str:
         return alias
     raise KeyError(f"unknown core {name!r}; canonical={sorted(CORE_REGISTRY)}; "
                    f"aliases={sorted(_CORE_ALIASES)}")
-
 
 def resolve_encoder_name(name: str) -> str:
     text = str(name).strip().lower()
@@ -328,7 +265,6 @@ def resolve_encoder_name(name: str) -> str:
         return alias
     raise KeyError(f"unknown encoder {name!r}; registered={sorted(ENCODER_REGISTRY)}")
 
-
 def resolve_head_name(name: str) -> str:
     text = str(name).strip().lower()
     if text in HEAD_REGISTRY:
@@ -338,26 +274,20 @@ def resolve_head_name(name: str) -> str:
         return alias
     raise KeyError(f"unknown head {name!r}; registered={sorted(HEAD_REGISTRY)}")
 
-
 def list_cores(*, include_aliases: bool = False) -> list[str]:
-    """Canonical core ids (optionally followed by their aliases)."""
     names = sorted(CORE_REGISTRY)
     if not include_aliases:
         return names
     return names + sorted(_CORE_ALIASES)
 
-
 def list_encoders() -> list[str]:
     return sorted(ENCODER_REGISTRY)
-
 
 def list_heads() -> list[str]:
     return sorted(HEAD_REGISTRY)
 
-
 def required_fields_for(core_name: str | None = None,
                         encoder_name: str | None = None) -> frozenset[str]:
-    """Union of batch fields needed by the core and (optionally) the encoder."""
     if core_name is None and encoder_name is None:
         raise ValueError("required_fields_for needs a core_name and/or encoder_name")
     fields: frozenset[str] = frozenset()
@@ -367,9 +297,7 @@ def required_fields_for(core_name: str | None = None,
         fields |= ENCODER_REGISTRY[resolve_encoder_name(encoder_name)].required_fields
     return fields
 
-
 def describe_registry() -> list[dict]:
-    """JSON-able description of every registered core/encoder/head."""
     rows: list[dict] = []
     for name in sorted(CORE_REGISTRY):
         spec = CORE_REGISTRY[name]
@@ -397,11 +325,6 @@ def describe_registry() -> list[dict]:
         })
     return rows
 
-
-# ---------------------------------------------------------------------------
-# Model assembly
-# ---------------------------------------------------------------------------
-
 def _encoder_contract_error(encoder_name: str, spec: "EncoderSpec") -> ModelBuildError:
     return ModelBuildError(
         "ENCODER_INPUT_CONTRACT_MISMATCH",
@@ -411,16 +334,29 @@ def _encoder_contract_error(encoder_name: str, spec: "EncoderSpec") -> ModelBuil
         "tensor adapter exists yet, so this config cannot train — it is "
         "registered for wiring/ablation only")
 
+def is_dual_decoder_config(cfg: "ModelConfig | Mapping[str, Any]") -> bool:
+    if isinstance(cfg, Mapping):
+        return str(cfg.get("kind", "sequence")).strip().lower() == "dual_decoder"
+    return str(getattr(cfg, "kind", "sequence")).strip().lower() == "dual_decoder"
 
 def assert_model_config_runnable(cfg: "ModelConfig | Mapping[str, Any]") -> None:
-    """Fail fast (typed) when a config names a component that cannot run yet.
-
-    Called by the CLI *before* data resolution so an encoder-capability blocker is
-    reported as ``ENCODER_INPUT_CONTRACT_MISMATCH`` rather than a later data error.
-    """
     if not isinstance(cfg, _model_config_type()):
         from pes2ts_v5.configs.schema import ModelConfig as _ModelConfig
         cfg = _ModelConfig.model_validate(dict(cfg))
+    if is_dual_decoder_config(cfg):
+        from pes2ts_v5.configs.schema import DECODERS, QC_SCHEMAS, TRACKS
+
+        if cfg.track not in TRACKS or cfg.decoder not in DECODERS:
+            raise ModelBuildError(
+                "DUAL_DECODER_CONFIG",
+                "kind='dual_decoder' requires a valid model.track/model.decoder")
+        if cfg.qc_schema not in QC_SCHEMAS:
+            raise ModelBuildError(
+                "DUAL_DECODER_CONFIG",
+                f"model.qc_schema must be one of {list(QC_SCHEMAS)}")
+        return
+    if cfg.core is None:
+        raise ModelBuildError("MISSING_CORE", "kind='sequence' requires model.core")
     try:
         encoder_name = resolve_encoder_name(cfg.encoder)
         resolve_core_name(cfg.core.name)
@@ -431,9 +367,27 @@ def assert_model_config_runnable(cfg: "ModelConfig | Mapping[str, Any]") -> None
     if not spec.trainable_on_v5_batch:
         raise _encoder_contract_error(encoder_name, spec)
 
+def build_dual_decoder_model(cfg: "ModelConfig", *, seed: int = 17
+                             ) -> torch.nn.Module:
+    from pes2ts_v5.models.dual_decoder.model import DualDecoderModel
+
+    return DualDecoderModel.build(
+        seed=int(seed), active_track=str(cfg.track),
+        qc_schema=str(cfg.qc_schema), qc_groups=tuple(cfg.qc_groups),
+        endpoint_calibration=str(getattr(cfg, "endpoint_calibration",
+                                         "none")),
+        endpoint_head=str(getattr(cfg, "endpoint_head", "shared")),
+        endpoint_head_detach=bool(getattr(
+            cfg, "endpoint_head_detach", True)),
+        qc_gate=str(getattr(cfg, "qc_gate", "none")),
+        qc_gate_stats=getattr(cfg, "qc_gate_stats", None),
+        encoder_checkpoint=cfg.encoder_checkpoint,
+        encoder_expected_sha256=cfg.encoder_expected_sha256,
+        encoder_checkpoint_origin=cfg.encoder_checkpoint_origin,
+        move_checkpoint=cfg.move_checkpoint,
+        process_checkpoint=cfg.process_checkpoint)
 
 def _resolve_core_hidden(core_cfg: Any, canonical: str) -> tuple[int, dict]:
-    """Return ``(hidden_dim, core_info)`` for an explicit or ``auto`` width."""
     hidden = core_cfg.hidden_dim
     if isinstance(hidden, int):
         return int(hidden), {"hidden_dim": int(hidden), "target": None,
@@ -442,27 +396,26 @@ def _resolve_core_hidden(core_cfg: Any, canonical: str) -> tuple[int, dict]:
                                layers=int(core_cfg.layers))
     return int(info["hidden_dim"]), {**info, "source": "auto"}
 
-
 def resolve_core_hidden_dim(core_cfg: Any) -> int:
-    """Resolve the effective hidden width for a ``CoreConfig`` (``auto`` -> int)."""
     canonical = resolve_core_name(core_cfg.name)
     return int(_resolve_core_hidden(core_cfg, canonical)[0])
-
 
 def build_model_from_config(
     cfg: "ModelConfig | Mapping[str, Any]",
     *,
     frame_feat_dim: int = 11,
     static_feat_dim: int = 8,
-) -> V5Model:
-    """Assemble the ``V5Model`` described by a :class:`ModelConfig`.
-
-    Raises :class:`ModelBuildError` (typed ``code``) when the encoder cannot
-    consume the current trajectory batch, or when a name cannot be resolved.
-    """
+    seed: int | None = None,
+) -> torch.nn.Module:
     if not isinstance(cfg, _model_config_type()):
         from pes2ts_v5.configs.schema import ModelConfig as _ModelConfig
         cfg = _ModelConfig.model_validate(dict(cfg))
+    if is_dual_decoder_config(cfg):
+        assert_model_config_runnable(cfg)
+        configured_seed = 17 if seed is None else int(seed)
+        return build_dual_decoder_model(cfg, seed=configured_seed)
+    if cfg.core is None:  # pragma: no cover - schema enforces this
+        raise ModelBuildError("MISSING_CORE", "kind='sequence' requires model.core")
 
     try:
         encoder_name = resolve_encoder_name(cfg.encoder)
@@ -494,15 +447,9 @@ def build_model_from_config(
     model.required_fields = required
     return model
 
-
 def _model_config_type() -> type:
     from pes2ts_v5.configs.schema import ModelConfig
     return ModelConfig
-
-
-# ---------------------------------------------------------------------------
-# Smoke helper
-# ---------------------------------------------------------------------------
 
 def make_smoke_batch(
     *,
@@ -515,7 +462,6 @@ def make_smoke_batch(
     seed: int = 0,
     device: str | torch.device = "cpu",
 ) -> dict[str, torch.Tensor]:
-    """Deterministic synthetic trajectory batch (all loss heads + labels)."""
     g = torch.Generator(device="cpu").manual_seed(int(seed))
     b, t, q, c = int(batch_size), int(seq_len), int(q_dim), int(process_classes)
     lengths = torch.full((b,), t, dtype=torch.int64)
@@ -538,7 +484,6 @@ def make_smoke_batch(
         batch = {k: v.to(device) for k, v in batch.items()}
     return batch
 
-
 def assert_all_buildable(
     device: str = "cpu",
     *,
@@ -546,11 +491,6 @@ def assert_all_buildable(
     batch_size: int = 2,
     seq_len: int = 8,
 ) -> list[dict]:
-    """Build every registered core, forward one synthetic batch, verify finiteness.
-
-    Returns one info dict per core; raises :class:`ModelBuildError` listing every
-    failure when any core cannot be built/forwarded.
-    """
     from pes2ts_v5.configs.schema import CoreConfig, HeadConfig, ModelConfig
 
     batch = make_smoke_batch(batch_size=batch_size, seq_len=seq_len, device=device)
@@ -582,7 +522,6 @@ def assert_all_buildable(
             f"{len(failures)}/{len(list_cores())} cores failed: " + " | ".join(failures))
     return results
 
-
 __all__ = [
     "BASE_BATCH_FIELDS",
     "CORE_REGISTRY",
@@ -611,6 +550,4 @@ __all__ = [
     "resolve_head_name",
 ]
 
-
-# dataclass field import kept explicitly for callers relying on CoreSpec.aliases order
 _ = field

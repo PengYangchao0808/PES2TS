@@ -110,6 +110,38 @@ class PhysicsResidual:
             "it explicitly")
 
 
+@register_loss(
+    "dual_decoder_move", implemented=False,
+    description="V6.1 MOVE track loss; resolved by DualDecoderTrainer via "
+                "losses.dual_decoder.move_track_loss, not by WeightedSumLoss")
+class DualDecoderMoveMarker:
+    """Registration marker for the dual-decoder MOVE loss (track-specific)."""
+
+    name = "dual_decoder_move"
+    implemented = False
+
+    def __call__(self, out, batch):  # pragma: no cover - never called here
+        raise LossNotImplementedError(
+            "DUAL_DECODER_LOSS_TRACK",
+            "dual_decoder_move is resolved by the dual-decoder training path")
+
+
+@register_loss(
+    "dual_decoder_process", implemented=False,
+    description="V6.1 PROCESS track loss; resolved by DualDecoderTrainer via "
+                "losses.dual_decoder.process_track_loss")
+class DualDecoderProcessMarker:
+    """Registration marker for the dual-decoder PROCESS loss."""
+
+    name = "dual_decoder_process"
+    implemented = False
+
+    def __call__(self, out, batch):  # pragma: no cover - never called here
+        raise LossNotImplementedError(
+            "DUAL_DECODER_LOSS_TRACK",
+            "dual_decoder_process is resolved by the dual-decoder training path")
+
+
 class WeightedSumLoss(nn.Module):
     """Sum of weighted registered components, driven by ``LossConfig.components``.
 

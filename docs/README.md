@@ -37,11 +37,16 @@
 | `docs/contracts/PES2TS_contracts_v1.md` | 数据/接口契约总表 |
 | `docs/contracts/PES2TS_ACP字段映射_v1.md` | ACP 字段映射 |
 | `docs/contracts/PES2TS_数据规范与ACP对接优化方案.md` | 数据规范与对接 |
+| [PES2TS RP-RL Contract v1](contracts/PES2TS_RP_RL_Contract_v1.md) | **Active-Normative（仅 V7.0 研究原型）**：固定反应核、ACP Relax 转移、动作概率/Shield、四类记录 schema、信息分区与终止语义；不取代 MoveProcessContract 的 No-Move |
 
 ## 现行计划与设计
 
 | 文档 | 说明 |
 |---|---|
+| [PES2TS V7.0 RP-RL 冻结研究方案](plans/PES2TS_V7.0_RP-RL_冻结研究方案_v1.0_20261203.md) | **Frozen-Preregistered（2026-12-03）**：固定反应核+ACP 限制性松弛、单侧 IRC 全曲线教师（κ=0.5）、零初始化等变残差 Actor、特权 Critic、PPO+KL+Flow、Oracle/六臂消融、首批 5K 数据角色与成本模型 |
+| [PES2TS V7.0 代码开发与并行实施计划](plans/PES2TS_V7.0_代码开发与并行实施计划_v1.0_20261203.md) | **Active-Proposed**：三板块文件级落点、Wave 0–4 工作包、四 Agent 并行、PPO 实现断言、PR/DoD 与 LOC 预算 |
+| [PES2TS V7.0 代码体系：位置、规模与复用依赖](plans/PES2TS_V7.0_代码体系_位置规模与复用依赖_v1.0_20261203.md) | **Active-Proposed**：实测 129 文件/25,202 LOC（余 298）、A/B/C/D 复用清单（含 dormant `generation/planning` 认领）、约 4,360 行新增估算、新→旧依赖矩阵、容量方案（推荐 28,000）与 8 步整合顺序 |
+| [PES2TS V7.0 逐层测试与 5K 并行压测方案](plans/PES2TS_V7.0_逐层测试与5K并行压测方案_v1.0_20261203.md) | **Frozen-Preregistered**：L0–L10 测试矩阵、8 smoke→32 Oracle→128→512→5K 扩量门、本机 W 压力矩阵与停止条件、三本 episode 账分账 |
 | `docs/plans/PES2TS_V5-V7_全阶段研发与Benchmark方案_v2.0_20261121.md` | **路线重规划（Active-Proposed）**：V5 离线架构 Benchmark / V6 真实闭环校准 / V7 RL 成本优化；12 里程碑 + Go/No-Go（V5 章已由下一行 v2.1 细化取代） |
 | `docs/plans/PES2TS_V5_深度模型架构Benchmark方案_v2.1_20261122.md` | **V5 详细实验方案（Active-Proposed）**：14 架构/五大范式、V5.5 轨迹级数据冻结、四测试集 OOD、三层公平对照、122 次训练预算 |
 | `docs/plans/PES2TS_V5后续阶段训练大纲_v1_20261123.md` | **V5 训练执行大纲（Active）**：工作盘点、V5.5 数据地基→V5.8 训练矩阵、122 run 预算、里程碑 Go/No-Go、WSL 稳定性前置与文档同步关系 |
@@ -49,6 +54,8 @@
 | `docs/plans/PES2TS_V5-V7_反应意图条件化与低维生长方案_v3.0_20261020.md` | V5 反应意图条件化主线（V5.5–V5.8 规划由 v2.0/v2.1 修订） |
 | `docs/plans/PES2TS_V5.4.3_双Decoder_50K_全面开发与训练方案_v1.0_20261102.md` | 最近已执行战役方案（状态见文件头） |
 | `docs/plans/PES2TS_V5.4.3_WP执行清单_v1.0_20261102.md` | 最近战役 WP 清单 |
+| [PES2TS V6.1 开发设计文档](plans/PES2TS_V6.1_开发设计文档_v1.0_20261124.md) | **Active-Proposed**。xTB 特征库、M1/P3 接入和两条消融执行路线 |
+| [PES2TS V6.1 开发与训练执行清单](plans/PES2TS_V6.1_开发与训练执行清单_v1.0_20261124.md) | **Active-Proposed**。DSH 数据、复现、筛选和冻结评测门禁 |
 | `docs/plans/PES2TS_V5.3-MP_大规模MOVE-PROCESS联合训练计划_v1_20261021.md` | V5.3-MP 战役（已执行） |
 | `docs/plans/PES2TS_V5.4.2_Backbone_50K_详细阶段实施方案_v1.0_20261029.md` | V5.4.2 战役（已执行） |
 | `docs/plans/PES2TS_整体开发与发布方案_v2.md` | 项目级发布主方案 |
@@ -57,7 +64,7 @@
 | `docs/design/PES2TS_CODE_MAP_v2_20261018.md` | 代码地图 v2（历史版；现行见 v3，v2 的 planned 区块已由 v3 收敛登记） |
 | `docs/design/PES2TS_G_V_MAPPING_v1_20261018.md` | G–V 映射（生成物，勿手改） |
 | `docs/design/PES2TS_科学叙事与论文技术总纲_v1_20261124.md` | **科学叙事母版 + 论文全文草稿（Active-Proposed，v1.3）**：§1 定位与统一理论命题、§2 背景；**§3–§8 即论文第 2–7 章完整正文**——物理假设与数学推导（微扰/低维有效 PES/逆向 IRC 参数化、H1–H3 与实验 I–III）、两阶段解耦模型架构（EGNN+事件图、等变方向基残差、复合损失、架构筛选与 V5.3-MP/V5.4.2/V5.4.3 实证）、数据与图论约束工程（Reaction-QM、首次接触教师、CRG/家族划分）、单端点闭环算法（**Algorithm 1**、TS 候选截取、OptTS/IRC 验真、D3 式成本分解）、五张主图验证方案（严格成功定义、TSR(B)/成本前沿、跨家族/跨泛函迁移）、BC→在线 RL 演进（CMDP、成本感知奖励、IQL）；§9–§12 为 Scope & Limitations、Conclusion、中英文摘要与 R1–R20 补充文献；§13 使用建议、§14 工程依据索引（含数值/协议锚点与"待执行"边界）；工程审计细节不入正文 |
-| `docs/design/decisions/` | ADR-0001…0036（全部保留；0036 = 五功能区与单一训练引擎） |
+| `docs/design/decisions/` | ADR-0001…0037（全部保留；0036 = 五功能区与单一训练引擎；0037 = V7.0 RP-RL 物理闭环与首批 5K 实验裁决） |
 
 ## 证据与运维
 

@@ -1,0 +1,70 @@
+# V6.1 eg11 screening arm P03 — single engine, fresh A0-init.
+#
+# Data: stage-1 pool50k positions (seed-17 cohort) + stage-2 eg11 QC store.
+# Encoder: new-version A0 seed17 frozen artifact (never a historical .pt).
+# Only `track`/`decoder`/`qc_groups` vary across screening arms.
+experiment_id: dual-decoder-qc-eg11-v2-p03full-s17
+seed: 17
+
+data:
+  store_manifest: "idx_v2:/pes2ts_data/v53mp_50k_data/idx_v2"
+  split_policy: frozen_crg_50k
+  graph_provider: cohort
+  cohort_manifest: /pes2ts_datastore/03_feature_cache/v61_eg11_pool50k_frame_v1/forward_views/cohort_manifest_s17.json
+  qc_feature_manifest: /pes2ts_datastore/03_feature_cache/v61_eg11_pool50k_eg11_v2/feature_manifest.json
+
+model:
+  kind: dual_decoder
+  track: process
+  decoder: P3
+  encoder: descriptor
+  encoder_checkpoint: outputs/v61/a0_new/a0_seed17.pretrain.pt
+  encoder_expected_sha256: d79da702d871ec61817fd863ebfbe7b51da389784fec25cc1bdc9c080d21e356
+  encoder_checkpoint_origin: new_version_a0_pretrain
+  move_checkpoint: null
+  process_checkpoint: null
+  qc_schema: eg11
+  qc_groups: ["E", "Fp"]
+  endpoint_calibration: affine
+  endpoint_head: decoupled
+  qc_gate: zscore
+  qc_gate_stats: outputs/v61/v2/qc_gate_stats/qc_gate_stats_s17.json
+
+loss:
+  lambda_rank: 0.5
+  rank_margin: 0.1
+  rank_pairs_source: group_key
+  rank_extra_weight: 0.0
+  move_dead_zone_weight: 0.0
+  components:
+    - {name: dual_decoder_process, weight: 1.0}
+
+training:
+  batch_size: 32
+  lr: 0.0003
+  weight_decay: 0.0001
+  grad_clip: 1.0
+  grad_accum: 1
+  amp: false
+  optimizer: {name: adamw}
+  callbacks: [checkpoint_best, cost_ledger, provenance_ledger, log]
+  device: cpu
+  max_updates: 9575
+  warmup_updates: 400
+  val_every_updates: 100
+  checkpoint_every_updates: 500
+
+  endpoint_pos_weight: 1.0
+  endpoint_label_smoothing: 0.02
+  checkpoint_metric: brier_composite
+  checkpoint_subset: outputs/v61/v2/eval/selection_positions_s17_2048.npy
+  checkpoint_eval_frames: 2048
+  mask_aware_metrics: true
+  batch_sampling: curve_coherent
+  curves_per_batch: 8
+  frames_per_curve: 4
+
+evaluation:
+  splits: [valid]
+  ood: []
+  cpu_benchmark: false

@@ -1,23 +1,3 @@
-"""Dataset resolution for the V5.6 engine (shared by the runner and the sweep).
-
-One place decides where data comes from, so train/sweep/eval never diverge:
-
-* ``data.store_manifest`` starting with ``idx_v2:`` -> **real data**: the frozen
-  ``v53mp_idx_v2`` index is read through the data package
-  (``pes2ts_data.readers.idx_v2.IdxV2Reader``) and the loader emits
-  contract-validated ``SequenceBatch`` batches with per-sample ``provenance_id``;
-* any other value -> the V5.5-shaped store directory: a ``manifest.json`` is
-  loaded as a real store; with a ``synthetic_fixture*`` split policy the
-  deterministic synthetic fixture is built at that path (the only fallback);
-* any other missing store raises ``V55ContractNotAvailable`` — no data is ever
-  fabricated;
-* optional ``data.frame_feat_dim`` / ``data.static_feat_dim`` are explicit
-  contract assertions against the loaded dataset (never magic defaults).
-
-Typed failures (stable ``code``):
-``DATA_SOURCE_UNREACHABLE`` (configured real source absent on this host) and
-``DATA_CONTRACT_UNAVAILABLE`` (data-zone readers/contract not on the checkout).
-"""
 
 from __future__ import annotations
 
@@ -32,7 +12,6 @@ from pes2ts_v5.data.manifest import V55ContractNotAvailable
 from pes2ts_v5.data.trajectories import V5TrajectoryDataset, build_synthetic_dataset
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-#: batch keys living on the time axis (used by the ``data.max_frames`` cap)
 SEQUENCE_KEYS = (
     "frame_feats", "delta_s", "frame_mask", "move_target", "move_mask",
     "process_label", "process_mask", "process_progress", "progress_mask",
@@ -42,26 +21,20 @@ SOURCE_STORE = "store_manifest"
 SOURCE_SYNTHETIC = "synthetic_fixture"
 SOURCE_IDX_V2 = "idx_v2"
 
-
 class DataDimensionMismatch(RuntimeError):
-    """Explicit config data dimensions disagree with the loaded dataset."""
 
     code = "DATA_DIM_MISMATCH"
-
 
 def resolve_repo_path(path: str | Path) -> Path:
     target = Path(path)
     return target if target.is_absolute() else (REPO_ROOT / target)
 
-
 def parse_store_spec(store_manifest: str) -> tuple[str, str]:
-    """Split ``idx_v2:<path>`` / ``<path>`` into ``(source_kind, path)``."""
     text = str(store_manifest).strip()
     lowered = text.lower()
     if lowered.startswith(IDX_V2_PREFIX):
         return SOURCE_IDX_V2, text[len(IDX_V2_PREFIX):].strip()
     return SOURCE_STORE, text
-
 
 def _truncate_batch(batch: dict, max_frames: int) -> dict:
     out = dict(batch)
@@ -74,15 +47,7 @@ def _truncate_batch(batch: dict, max_frames: int) -> dict:
         out["lengths"] = lengths.clamp(max=int(max_frames))
     return out
 
-
 class CappedDataset:
-    """Read-only dataset view applying ``data.limit`` / ``data.max_frames`` caps.
-
-    * ``limit``: cap on reactions used per split (group-level subset fraction, so
-      all trajectories of a chosen reaction stay together);
-    * ``max_frames``: truncate every sequence to the first N frames (debug cap).
-    Both are recorded in the run summary; the underlying dataset is untouched.
-    """
 
     def __init__(self, dataset, *, limit: int | None = None,
                  max_frames: int | None = None):
@@ -109,7 +74,6 @@ class CappedDataset:
                 batch = _truncate_batch(batch, self.max_frames)
             yield batch, meta
 
-
 def _check_declared_dims(cfg: ExperimentConfig, dataset: Any) -> dict[str, int]:
     dims = {
         "frame_feat_dim": int(dataset.frame_feat_dim),
@@ -128,9 +92,7 @@ def _check_declared_dims(cfg: ExperimentConfig, dataset: Any) -> dict[str, int]:
                 "override (it is never used as a magic model default)")
     return dims
 
-
 def _resolve_idx_v2(cfg: ExperimentConfig, path: str) -> tuple[Any, dict]:
-    """Real-data ``idx_v2:<path>`` source through the data-zone reader."""
     root = resolve_repo_path(path)
     info: dict[str, Any] = {
         "store_manifest": str(cfg.data.store_manifest),
@@ -171,16 +133,13 @@ def _resolve_idx_v2(cfg: ExperimentConfig, path: str) -> tuple[Any, dict]:
         info["idx_v2_manifest"] = {"note": "reader.manifest_doc() unavailable"}
     return dataset, info
 
-
 def _idx_v2_max_curves(cfg: ExperimentConfig) -> dict[str, int] | None:
     if cfg.data.limit is None:
         return None
     limit = int(cfg.data.limit)
     return {"train": limit, "valid": limit, "id": limit}
 
-
 def resolve_dataset(cfg: ExperimentConfig) -> tuple[Any, dict]:
-    """Load the configured source, or build the documented synthetic fixture."""
     kind, path = parse_store_spec(cfg.data.store_manifest)
     if kind == SOURCE_IDX_V2:
         dataset, info = _resolve_idx_v2(cfg, path)
@@ -218,16 +177,138 @@ def resolve_dataset(cfg: ExperimentConfig) -> tuple[Any, dict]:
     info["dims"] = _check_declared_dims(cfg, dataset)
     return dataset, info
 
+def resolve_dual_decoder_source(cfg: ExperimentConfig) -> tuple[Any, dict]:
+    from pes2ts_v5.data.dual_decoder_batches import (
+        CohortGraphSource,
+        FrameArrays,
+        SyntheticDualDecoderSource,
+    )
+
+    provider = str(cfg.data.graph_provider).lower()
+    qc_groups = tuple(cfg.model.qc_groups)
+    info: dict[str, Any] = {
+        "store_manifest": str(cfg.data.store_manifest),
+        "split_policy": cfg.data.split_policy,
+        "graph_provider": provider,
+        "qc_schema": cfg.model.qc_schema,
+        "qc_groups": list(qc_groups),
+    }
+    if provider == "synthetic":
+        source = SyntheticDualDecoderSource(
+            seed=int(cfg.seed),
+            batch_graphs=int(cfg.training.batch_size),
+            inner_val_graphs=max(4, int(cfg.training.batch_size)),
+            qc_groups=qc_groups,
+            with_qc=cfg.model.qc_schema == "eg11")
+        info.update(source.identity())
+        info["source"] = "synthetic_dual_decoder"
+        return source, info
+
+    manifest_path = cfg.data.cohort_manifest
+    if not manifest_path:
+        raise DataSourceUnreachable(
+            "data.graph_provider='cohort' requires data.cohort_manifest")
+    path = resolve_repo_path(str(manifest_path))
+    if not path.is_file():
+        raise DataSourceUnreachable(
+            f"paired-cohort manifest {path} does not exist on this host; the "
+            "V6.1 real-data assets were deleted 2026-11-23 and must be restored "
+            "before a cohort run. No data is fabricated.")
+    import json
+
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(doc, dict) and doc.get("schema") == "v61_a0_forward_cohort_v1":
+
+        teacher_manifest = getattr(cfg.data, "teacher_manifest", None)
+        is_move = str(getattr(cfg.model, "track", "")).lower() == "move"
+        if str(getattr(cfg.model, "qc_schema", "none")) != "none" and \
+                tuple(getattr(cfg.model, "qc_groups", ()) or ()):
+            from pes2ts_v5.data.a0_qc_source import A0QCShardCohortSource
+
+            source = A0QCShardCohortSource(
+                path, qc_feature_manifest=cfg.data.qc_feature_manifest,
+                qc_groups=tuple(cfg.model.qc_groups),
+                qc_schema=str(cfg.model.qc_schema),
+                qc_seed=int(cfg.seed),
+                qc_energy_reference=str(getattr(cfg.model, "qc_energy_reference", "x0")),
+                teacher_dir=teacher_manifest if is_move else None,
+                batch_graphs=max(2, int(cfg.training.batch_size)))
+        elif is_move and teacher_manifest:
+            from pes2ts_v5.data.a0_teacher_source import A0TeacherSource
+
+            source = A0TeacherSource(
+                path, teacher_dir=teacher_manifest,
+                batch_graphs=max(2, int(cfg.training.batch_size)))
+        else:
+            from pes2ts_v5.data.a0_supervision_source import (
+                A0CorrectedSupervisionSource,
+            )
+
+            source = A0CorrectedSupervisionSource(
+                path, batch_graphs=max(2, int(cfg.training.batch_size)))
+        for name in ("batch_sampling", "curves_per_batch", "frames_per_curve"):
+            value = getattr(cfg.training, name, None)
+            if value is not None and hasattr(source, name):
+                setattr(source, name, value)
+        info.update(source.identity())
+        info["source"] = "a0_shard_cohort"
+        info["cohort_manifest"] = str(path)
+        return source, info
+    records = doc.get("records") if isinstance(doc, dict) else None
+    if not isinstance(records, list) or not records:
+        raise DataSourceUnreachable(
+            f"cohort manifest {path} has no non-empty 'records' list")
+
+    def _frame(record: dict[str, Any]) -> FrameArrays:
+        import numpy as np
+
+        array_file = Path(str(record["array_file"]))
+        if not array_file.is_absolute():
+            array_file = path.parent / array_file
+        with np.load(str(array_file), allow_pickle=False) as payload:
+            forward = {str(k): payload[str(k)] for k in payload.files
+                       if str(k) in _FORWARD_KEYS}
+            supervision = {k: payload[k] for k in
+                           ("y_teacher", "pair_index", "pair_edit",
+                            "frame_weight", "q_true", "q_mask",
+                            "y_endpoint", "endpoint_mask")
+                           if k in payload.files}
+            qc = None
+            if cfg.model.qc_schema == "eg11":
+                qc = {k: payload[k] for k in _QC_KEYS if k in payload.files}
+                qc.setdefault("qc_schema", "eg11")
+                qc.setdefault("qc_groups", qc_groups)
+        return FrameArrays(
+            position=int(record["position"]), curve_id=str(record["curve_id"]),
+            direction=str(record.get("direction", "forward")),
+            label_status=str(record.get("label_status", "ok")),
+            forward_view=forward, supervision=supervision, qc=qc,
+            sample_id=str(record.get("sample_id", record["position"])),
+            stratum=str(record.get("stratum", "")),
+            intent_class=str(record.get("intent_class", "")),
+            split=str(record.get("split", "")))
+
+    source = CohortGraphSource(
+        records=records, frame_provider=_frame, seed=int(cfg.seed),
+        train_positions=list(doc.get("train_positions", ())),
+        inner_val_positions=list(doc.get("inner_val_positions", ())),
+        qc_schema=str(cfg.model.qc_schema), qc_groups=qc_groups,
+        manifest_sha256=str(doc.get("manifest_sha256", "")))
+    info.update(source.identity())
+    info["source"] = "cohort"
+    info["cohort_manifest"] = str(path)
+    info["qc_feature_manifest"] = cfg.data.qc_feature_manifest
+    return source, info
+
+_FORWARD_KEYS = (
+    "z", "pos", "graph_index", "key_index", "is_key", "degK", "intent_role",
+    "edge_index", "edge_attr", "b_src", "b_tgt", "delta_b_intent", "abs_delta",
+    "is_changed", "cv_target_delta", "signed_intent")
+_QC_KEYS = ("move_qc", "move_mask", "process_graph_qc", "process_graph_mask",
+            "process_pair_qc", "process_pair_mask")
 
 __all__ = [
-    "CappedDataset",
-    "DataDimensionMismatch",
-    "REPO_ROOT",
-    "SEQUENCE_KEYS",
-    "SOURCE_IDX_V2",
-    "SOURCE_STORE",
-    "SOURCE_SYNTHETIC",
-    "parse_store_spec",
-    "resolve_dataset",
-    "resolve_repo_path",
+    "CappedDataset", "DataDimensionMismatch", "REPO_ROOT", "SEQUENCE_KEYS",
+    "SOURCE_IDX_V2", "SOURCE_STORE", "SOURCE_SYNTHETIC", "parse_store_spec",
+    "resolve_dataset", "resolve_dual_decoder_source", "resolve_repo_path",
 ]

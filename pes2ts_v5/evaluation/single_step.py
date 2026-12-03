@@ -123,3 +123,100 @@ def evaluate_single_step(
     metrics = evaluate_model_batches(model, batches, device=device)
     metrics["split"] = split
     return metrics
+
+
+#: Splits the dual-decoder profile can actually evaluate.
+DUAL_DECODER_SPLITS: dict[str, str] = {
+    "valid": "inner_val", "inner_val": "inner_val"}
+
+
+def evaluate_dual_decoder(
+    model,
+    source,
+    split: str = "valid",
+    *,
+    profile: str = "move",
+    device="cpu",
+    tau_end: float | None = None,
+    max_batches: int | None = None,
+) -> dict:
+    """Evaluate one dual-decoder track profile on an available split.
+
+    Unknown / unavailable splits are returned as a TYPED status
+    (``split_unavailable``) and are never silently mapped onto ``valid``/``id``
+    (the old ``evaluate_ood`` default must not leak into frozen evaluation).
+    """
+    from pes2ts_v5.evaluation.dual_decoder import evaluate_frames
+    from pes2ts_v5.losses.dual_decoder import global_pair_rows_to_slots
+
+    if split not in DUAL_DECODER_SPLITS:
+        return {
+            "status": "split_unavailable", "code": "SPLIT_UNAVAILABLE",
+            "split": str(split), "profile": str(profile),
+            "note": ("the dual-decoder profile has no batch source for this "
+                     "split; it is reported, never defaulted to id/valid")}
+    batches = list(source.inner_val_batches(max(8, int(max_batches or 8))))
+    if max_batches is not None:
+        batches = batches[: int(max_batches)]
+    if not batches:
+        return {"status": "split_unavailable", "code": "SPLIT_EMPTY",
+                "split": str(split), "profile": str(profile)}
+    frames = []
+    model.eval()
+    with torch.no_grad():
+        for batch in batches:
+            batch = batch.to(device)
+            out = model(batch.forward_view, qc=batch.qc)
+            frames.extend(_frames_from_batch(out, batch, global_pair_rows_to_slots))
+    report = evaluate_frames(frames, tau_end=tau_end)
+    report["status"] = "ok"
+    report["profile"] = str(profile)
+    report["split"] = str(split)
+    report["track"] = str(getattr(model, "active_track", profile))
+    return report
+
+
+def _frames_from_batch(out, batch, pair_to_slots) -> list:
+    """Per-graph :class:`EvalFrame` rows from one collated graph batch."""
+    from pes2ts_v5.evaluation.dual_decoder import EvalFrame
+
+    forward = batch.forward_view
+    key_index = forward["key_index"].long()
+    graph_index = forward["graph_index"].long()
+    graph_of_key = graph_index[key_index]
+    pos = forward["pos"]
+    pair_index = batch.supervision["pair_index"].long()
+    slots = pair_to_slots(pair_index, key_index, int(pos.shape[0]))
+    pair_graph = graph_of_key[slots[0]] if int(slots.numel()) else torch.zeros(
+        0, dtype=torch.long)
+    n_graphs = int(forward["cv_target_delta"].shape[0])
+    y = batch.supervision["y_teacher"].to(device=pos.device)
+    frames = []
+    for g in range(n_graphs):
+        key_rows = torch.nonzero(graph_of_key == g, as_tuple=False).flatten()
+        pair_rows = torch.nonzero(pair_graph == g, as_tuple=False).flatten()
+        frame_slots = slots[:, pair_rows].t().cpu().numpy()
+        # pair slots are GLOBAL key slots; index the global key-position array.
+        key_pos_global = pos[key_index]
+        offsets = (key_pos_global[frame_slots[:, 1]]
+                   - key_pos_global[frame_slots[:, 0]]).cpu().numpy() \
+            if len(frame_slots) else np.zeros((0, 3))
+        local_slots = frame_slots - int(key_rows.min()) if len(key_rows) else \
+            np.zeros((0, 2), dtype=np.int64)
+        labels = batch.label_status[g] if g < len(batch.label_status) else "ok"
+        frames.append(EvalFrame(
+            curve_id=str(batch.curve_ids[g]), u=out["u"][key_rows].cpu().numpy(),
+            y=y[key_rows].cpu().numpy(), pair_slots=local_slots.astype(np.int64),
+            pair_offsets=offsets.astype(np.float64),
+            direction=str(batch.frame_meta[g].get("direction", "forward"))
+            if g < len(batch.frame_meta) else "forward",
+            stratum=str(batch.frame_meta[g].get("stratum", ""))
+            if g < len(batch.frame_meta) else "",
+            intent_class=str(batch.frame_meta[g].get("intent_class", ""))
+            if g < len(batch.frame_meta) else "",
+            move_eligible=str(labels) == "ok",
+            q_pred=float(out["q"][g].detach().cpu()),
+            q_true=float(batch.supervision["q_true"][g].detach().cpu()),
+            endpoint_logit=float(out["endpoint_logit"][g].detach().cpu()),
+            endpoint_label=int(batch.supervision["y_endpoint"][g].detach().cpu())))
+    return frames

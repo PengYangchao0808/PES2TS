@@ -47,6 +47,7 @@ from pes2ts_v5.losses.components import build_weighted_loss_from_config
 from pes2ts_v5.models.registry import (
     assert_model_config_runnable,
     build_model_from_config,
+    is_dual_decoder_config,
     resolve_core_hidden_dim,
     resolve_core_name,
 )
@@ -103,6 +104,7 @@ def run_train(
     max_epochs: int | None = None,
     max_train_batches: int | None = None,
     resume: str | Path | None = None,
+    max_updates: int | None = None,
 ) -> dict:
     """Train one model described by ``cfg``; return the JSON-able summary."""
     run_dir = Path(out_dir) if out_dir is not None else _default_run_dir(cfg.experiment_id)
@@ -111,6 +113,12 @@ def run_train(
     cfg_hash = config_hash(cfg)
     # fail fast on capability blockers (e.g. encoder input contract) before data
     assert_model_config_runnable(cfg.model)
+    if is_dual_decoder_config(cfg.model):
+        from pes2ts_v5.training.dual_decoder_runner import run_dual_decoder_train
+
+        return run_dual_decoder_train(
+            cfg, run_dir=run_dir, config_path=config_path, device=device,
+            max_updates=max_updates, resume=resume)
     # seed BEFORE dataset/view/model construction so a (config_hash, seed) pair
     # always maps to identical initial weights and batches (P3 replayability)
     set_seed(int(cfg.seed))
@@ -228,6 +236,10 @@ def run_eval(run_dir: str | Path, *, device: str | None = None) -> dict:
         raise RunnerError("RUN_DIR_INVALID", f"missing {config_file}")
     cfg = load_experiment_config(config_file)
     assert_model_config_runnable(cfg.model)
+    if is_dual_decoder_config(cfg.model):
+        from pes2ts_v5.training.dual_decoder_runner import run_dual_decoder_eval
+
+        return run_dual_decoder_eval(cfg, root, device=device)
     dataset, data_info = resolve_dataset(cfg)
     model = build_model_from_config(
         cfg.model, frame_feat_dim=int(dataset.frame_feat_dim),
@@ -297,6 +309,10 @@ def run_smoke(cfg: ExperimentConfig, *, device: str | None = None) -> dict:
     from pes2ts_v5.models.registry import make_smoke_batch
 
     assert_model_config_runnable(cfg.model)
+    if is_dual_decoder_config(cfg.model):
+        from pes2ts_v5.training.dual_decoder_runner import run_dual_decoder_smoke
+
+        return run_dual_decoder_smoke(cfg, device=device)
     set_seed(int(cfg.seed))
     dataset, data_info = resolve_dataset(cfg)
     model = build_model_from_config(
@@ -349,6 +365,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_train.add_argument("--max-train-batches", type=int, default=None)
     p_train.add_argument("--resume", type=Path, default=None,
                          help="checkpoint to resume from")
+    p_train.add_argument("--max-updates", type=int, default=None,
+                         help="dual-decoder update budget override")
 
     p_eval = sub.add_parser("eval", help="evaluate a finished run directory")
     p_eval.add_argument("--run-dir", type=Path, required=True)
@@ -378,7 +396,8 @@ def main(argv: list[str] | None = None) -> int:
             summary = run_train(
                 cfg, config_path=args.config, out_dir=args.out_dir,
                 device=args.device, max_epochs=args.max_epochs,
-                max_train_batches=args.max_train_batches, resume=args.resume)
+                max_train_batches=args.max_train_batches, resume=args.resume,
+                max_updates=getattr(args, "max_updates", None))
         elif mode == "eval":
             summary = run_eval(args.run_dir, device=args.device)
         elif mode == "sweep":

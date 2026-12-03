@@ -1,0 +1,57 @@
+# V6.1 dual-decoder P00 — PROCESS capacity-matched baseline (eg11 matrix).
+#
+# P00 = `qc_groups: []` on the eg11-widened P3 (36,322 params; graph_qc[G,1]
+# and pair_qc[M,1] input columns exist for capacity matching but are masked to
+# exact zero).  Fresh, deterministic re-init encoder (`checkpoint_origin:
+# re_derived_reference`); historical V5.4.3 weights are void.
+#
+# Smoke:   python -m pes2ts_v5.runner smoke --config config/experiments/dual_decoder_qc_p00.yaml
+# Screening: python -m pes2ts_v5.runner train --config config/experiments/dual_decoder_qc_p00.yaml --max-updates 9575
+#
+# `graph_provider: synthetic` keeps the smoke runnable; a real run uses the
+# frozen store + paired cohort (see the M00 template's data block).
+experiment_id: dual-decoder-qc-eg11-p00-s17
+seed: 17
+
+data:
+  store_manifest: data/interim/v5_synthetic_smoke
+  split_policy: synthetic_fixture
+  graph_provider: synthetic
+  cohort_manifest: null
+  qc_feature_manifest: null
+
+model:
+  kind: dual_decoder
+  track: process
+  decoder: P0
+  encoder: descriptor
+  encoder_checkpoint: null
+  encoder_expected_sha256: null
+  move_checkpoint: null
+  process_checkpoint: null
+  qc_schema: eg11
+  qc_groups: []
+
+loss:
+  components:
+    - {name: dual_decoder_process, weight: 1.0}
+
+training:
+  batch_size: 4
+  lr: 0.0003
+  weight_decay: 0.0001
+  grad_clip: 1.0
+  grad_accum: 1
+  amp: false
+  optimizer: {name: adamw}
+  callbacks: [checkpoint_best, cost_ledger, provenance_ledger, log]
+  device: cpu
+  max_updates: 200
+  warmup_updates: 10
+  val_every_updates: 100
+  checkpoint_every_updates: 100
+
+evaluation:
+  splits: [valid]
+  ood: []
+  cpu_benchmark: false
