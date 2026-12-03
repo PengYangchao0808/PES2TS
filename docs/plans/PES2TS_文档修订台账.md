@@ -1,5 +1,12 @@
 # PES2TS 文档修订台账（协同性）
 
+## 2026-12-03 增量登记：Wave 1–2 合流与 LOC 二次重设（28,000 → 29,500，owner 批准）
+
+- **合流实测**：D 1,184 + B 270 + C 2,601 = 新增 4,055 行（规划 W1 220 + W2 900 = 1,110），`data+v5+infra` 合计 **29,260**，超 28,000 硬上限 1,260 行；按熔断规则停止扩写并汇报。
+- **owner 裁决**：一次性重设 `MAX_ACTIVE_LOC` 28,000 → **29,500**（`arch_guard.py` 与 baseline 同步）；实际 Wave 台账 W0 3 / W1 1,454 / W2 2,601；仅剩 PR07 接线（约 +200）为后续 G6 新增；超 29,500 即停。
+- **合流内容**：A（`g1/active_core.py`、`rp_shield/rp_environment/rp_env_wrapper/rp_candidates.py`、`integration/local_orca/{request_builder,runner,parser,orca_files,validator}.py`，真实 ORCA 6.1.1 冒烟通过：`! GFN2-XTB EnGrad Opt LooseOpt`，冻结语法 `{ C <i> C }`）；B（`evaluation/{irc_curve,causal_alignment,global_alignment,vector_field,curve_metrics}.py`、`ingest/rp_irc_teacher.py`、`readers/rp_teacher.py`）；C（`models/rp_rl/*`、`data/rp_*`、`losses/rp_rl.py`、`training/{gae,ppo,flow_adaptation,rl_runner}.py`、`configs/rl.py`）；D（`splits/rp_cohort.py`、`readers/rp_records.py`、`evaluation/{rp_benchmark,rp_cost,rp_resources}.py`、`config/experiments/rp_rl_*.yaml`）。
+- **合同增补（Integrator）**：`RPTransitionRecordV1.cost_source` 显式字段；`RPValidationCostV1` 不完整成本允许 None；YAML 物理参数对齐冻结合同（ε=1e-4、max_attempts=2、keep_output=failure_only、ORCA 6.1.1），campaign 级键移至顶层 `campaign:`。
+
 ## 2026-12-03 增量登记：Owner 裁决变更（本地 ORCA 执行器 + LOC 28,000）与 Wave 0 落档
 
 - **裁决来源**：仓库所有者 2026-12-03 正式裁决，变更 V7.0（RP-RL）执行边界；基线 commit `299a27f`。

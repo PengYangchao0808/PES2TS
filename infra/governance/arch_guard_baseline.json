@@ -4,10 +4,16 @@
   "tolerances": [],
   "loc_budget_amendment": {
     "date": "2026-12-03",
-    "from": 25500,
-    "to": 28000,
-    "reason": "V7.0 RP-RL (owner ruling 2026-12-03, +2,500); per-Wave ledger W0 170 / W1 220 / W2 900 / W3 1,170; no second automatic raise",
+    "from": 28000,
+    "to": 29500,
+    "reason": "Second owner-approved re-baseline after the Wave 1-2 merge measured 29,260 (actual W1 1,454 + W2 2,601 vs planned 1,110); PR07 wiring is the only remaining G6 addition",
     "history": [
+      {
+        "date": "2026-12-03",
+        "from": 25500,
+        "to": 28000,
+        "reason": "V7.0 RP-RL (owner ruling 2026-12-03, +2,500); per-Wave ledger W0 170 / W1 220 / W2 900 / W3 1,170"
+      },
       {
         "date": "2026-12-02",
         "from": 25000,

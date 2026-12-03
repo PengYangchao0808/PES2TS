@@ -146,9 +146,11 @@ SIZE_ZONES = ("pes2ts_data", "pes2ts_v5", "infra")
 
 #: G6 limits (anti-fork / size discipline).
 MAX_FILE_LINES = 350
-MAX_ACTIVE_LOC = 28_000  # 2026-12-03 owner-approved +2,500 (25,500 -> 28,000): V7.0 RP-RL
-# Wave ledger (owner ruling 2026-12-03): W0 170 / W1 220 / W2 900 / W3 1,170 new
-# G6-constrained LOC.  No second automatic raise: exceeding 28,000 stops expansion.
+MAX_ACTIVE_LOC = 29_500  # 2026-12-03 owner-approved second re-baseline (+1,500) after the
+# Wave 1-2 merge measured 29,260: actual W1 1,454 (D 1,184 / B 270) + W2 2,601 (C)
+# vs the planned 1,110.  PR07 wiring (~+200) is the only remaining G6 addition.
+# Wave ledger (owner ruling 2026-12-03): W0 170 / W1 220 / W2 900 / W3 1,170 planned;
+# no further automatic raise: exceeding 29,500 stops expansion.
 # 2026-12-02 owner-approved +500: V6.1 eg11_es (E_start reference + ALIGN) wiring
 MAX_GRANDFATHERED = 40  # keep the grandfather list short and explicit
 
