@@ -1,5 +1,11 @@
 # PES2TS 文档修订台账（协同性）
 
+## 2026-12-03 增量登记：V7.0 24H 执行报告（T+16h）
+
+- **新增** [PES2TS V7.0 24H 执行报告](../reports/PES2TS_V7.0_24H执行报告_20261203.md)（**Evidence-ReadOnly**）：commit 链 `299a27f`→`b200004`→Wave 1 合流→PR07→最终；LOC 终态 30,052/30,200；四门禁与 687 测试全绿；L0–L7 清单（fake/real）；四份核心报告指标（`outputs/v7/l6|l7|stage1|ppo/*.json`）；Day 2 预算（512 ≈1.3 h，3,200 PPO ≈7.5–9 h，W\*=1）与 Go/No-Go（**PPO No-Go**：runner 路径 actor 零更新缺陷未解；512 冻结消融有条件 Go）。
+- **边界**：真实 ORCA 744 条轨迹（本地 6.1.1 GFN2-xTB）；未读 confirm；未跑 L10；所有 RL 数字为单 seed 工程诊断。
+- **登记**：`docs/README.md` 证据与运维表新增本报告行。
+
 ## 2026-12-03 增量登记：PR07 接线与 LOC 终态重设（29,500 → 30,200 硬停，owner 批准）
 
 - **PR07 接线（commit `1406b16`）**：唯一 runner `python -m pes2ts_v5.runner {train,eval,smoke}` 按 `model.kind == "rp_rl"` 分发到 `pes2ts_v5/training/rp_dispatch.py`；`RPTrainer` 继承 `V5Trainer`，反向/optimizer step 仍只在 `trainer.py`，optimizer 仅含 actor/critic 参数组；W 有界线程池采集与 B 解耦；教师适配器接 Agent B 的因果教师；schema 增 `training.mode/rl` 与 `rp_rl_extras`（`EvalConfig` 与 YAML loader 拆至 `configs/eval_config.py`、`configs/io.py` 以守住 350 行）。
