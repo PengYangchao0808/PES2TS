@@ -22,6 +22,7 @@ from pes2ts_core.contracts.rp_records import RPTeacherRecordV1, canonical_sha256
 from pes2ts_core.evaluation.causal_alignment import CausalAlignmentConfig
 from pes2ts_core.evaluation.curve_metrics import RPTeacherConfig, teacher_at_step
 from pes2ts_core.evaluation.global_alignment import GlobalAlignmentConfig
+from pes2ts_core.evaluation.irc_curve import IRCCurveBundle, rigid_transform
 from pes2ts_core.generation.planning.rp_fake_backend import FakeRelaxBackend
 from pes2ts_core.generation.planning.rp_shield import shield_action
 from pes2ts_core.integration.local_orca import LocalOrcaRelaxBackend
@@ -125,7 +126,8 @@ class FakeInputsBackend(FakeRelaxBackend):
 
 
 class RPTeacher:
-    """Bundles B's causal teacher: one ``IRCCurveBundle`` per reaction from the frozen dir."""
+    """Bundles B's causal teacher: per reaction the IRC branch whose endpoint is the
+    reactant, traversed in reverse (s = 0 at the start), from the frozen bundle dir."""
 
     def __init__(self, bundle_root: str | Path, *, config: RPTeacherConfig | None = None,
                  alignment: CausalAlignmentConfig | None = None):
@@ -133,16 +135,33 @@ class RPTeacher:
         self.config = config or RPTeacherConfig()
         self.alignment = alignment or CausalAlignmentConfig()
         self.global_alignment = GlobalAlignmentConfig()
-        self._bundles: dict[str, Any] = {}
+        self._reader = RPTeacherReader(self.root)
+        self._cache: dict[str, Any] = {}
 
-    def bundle(self, reaction_id: str):
-        if reaction_id not in self._bundles:
-            d = self.root / reaction_id
-            self._bundles[reaction_id] = RPTeacherReader(d).load() if d.is_dir() else None
-        return self._bundles[reaction_id]
+    def has(self, reaction_id: str) -> bool:
+        return any(r.startswith(reaction_id + "::") for r in self._reader.reference_ids())
+
+    def bundle(self, state: RPPhysicalStateV1):
+        rid = state.reaction_id
+        if rid not in self._cache:
+            best = None
+            for ref in self._reader.reference_ids():
+                if not ref.startswith(rid + "::"):
+                    continue
+                loaded = self._reader.load(ref)
+                end = loaded.curve.frames[-1]
+                rot, tr = rigid_transform(end, state.xyz)
+                rmsd = float(np.sqrt((((end @ rot.T + tr) - state.xyz) ** 2).sum() / len(end)))
+                if best is None or rmsd < best[0]:
+                    best = (rmsd, loaded)
+            self._cache[rid] = None if best is None else IRCCurveBundle(
+                curve=best[1].curve.reversed(), reference_irc_id=best[1].reference_irc_id + "|reversed",
+                method=best[1].method, bundle_sha256=best[1].bundle_sha256,
+                reference_access_log_ref=best[1].reference_access_log_ref)
+        return self._cache[rid]
 
     def __call__(self, transitions, state: RPPhysicalStateV1) -> RPTeacherRecordV1 | None:
-        ref = self.bundle(state.reaction_id)
+        ref = self.bundle(state)
         if ref is None:
             return None
         prefix = {"xyz": [t.xyz_before for t in transitions] + [state.xyz],
@@ -177,6 +196,11 @@ def _prepare(exp: ExperimentConfig, *, role: str = "interaction_train", inputs_d
         states, intents = _smoke_inputs()  # engineering runs before the cohort inputs exist
     if len(states) < int(config.rollout.episodes_per_batch):
         raise RPDispatchError("INPUTS_TOO_FEW", f"{len(states)} states < B")
+    if config.backend_kind != "fake" and Path(TEACHER_DIR).is_dir():
+        teacher = RPTeacher(TEACHER_DIR)  # real runs need an IRC teacher for every reaction
+        states = [s for s in states if teacher.has(s.reaction_id)]
+        if len(states) < int(config.rollout.episodes_per_batch):
+            raise RPDispatchError("TEACHER_TOO_FEW", f"{len(states)} states with teacher bundles < B")
     return config, states, intents
 
 
