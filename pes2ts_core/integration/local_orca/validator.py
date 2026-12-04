@@ -179,8 +179,11 @@ class LocalOrcaRelaxBackend:
         self.submitted.append(scratch)
         job = JOB_BASENAME
         files = raw.files
+        # Native launcher captures stdout in ``raw.stdout`` (no job.out file);
+        # the WSL launcher redirects to job.out.  Integrator fix 2026-12-03.
+        out_text = files.get(f"{job}.out", b"").decode("utf-8", "replace") or raw.stdout
         parsed = parse_orca_output(
-            files.get(f"{job}.out", b"").decode("utf-8", "replace"),
+            out_text,
             engrad=files.get(f"{job}.engrad", b"").decode("utf-8", "replace") or None,
             xyz=files.get(f"{job}.xyz", b"").decode("utf-8", "replace") or None,
             trj=files.get(f"{job}_trj.xyz", b"").decode("utf-8", "replace") or None,
