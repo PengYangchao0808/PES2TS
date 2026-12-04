@@ -153,7 +153,7 @@ class RPTeacher:
 
 
 def build_backend(config: RPRunConfig, launcher=None, *, evidence_dir=None):
-    if config.backend_kind == "real":
+    if config.backend_kind != "fake":
         return LocalOrcaRelaxBackend(launcher=launcher, max_workers=int(config.rollout.orca_workers),
                                      evidence_dir=evidence_dir, seed=config.seed)
     return FakeInputsBackend(name="fake_inputs", residual=0.05)
@@ -172,7 +172,7 @@ def _prepare(exp: ExperimentConfig, *, role: str = "interaction_train", inputs_d
 
         states, intents = load_rp_inputs(manifest.parent, roles=(role,))
     if not states:
-        if config.backend_kind == "real":
+        if config.backend_kind != "fake":
             raise RPDispatchError("INPUTS_MISSING", f"real runs need non-empty inputs at {manifest}")
         states, intents = _smoke_inputs()  # engineering runs before the cohort inputs exist
     if len(states) < int(config.rollout.episodes_per_batch):
@@ -185,7 +185,7 @@ def run_rp_train_cmd(exp: ExperimentConfig, *, resume=None, out_dir=None, device
     run_root = Path(out_dir or config.outputs_root) / config.run_id
     model = build_model(config)
     trainer = RPTrainer(model, config, exp=exp, out_dir=run_root)
-    teacher = RPTeacher(TEACHER_DIR) if config.backend_kind == "real" else None
+    teacher = RPTeacher(TEACHER_DIR) if config.backend_kind != "fake" else None
     return run_rp_train(config, model=model, backend=build_backend(config, evidence_dir=run_root / "evidence"),
                         states0=states, intents=intents, backward_step=trainer.backward_step, teacher=teacher,
                         optimizer_state=trainer.optimizer.state_dict,
@@ -201,7 +201,7 @@ def run_rp_eval_cmd(exp: ExperimentConfig, *, out_dir=None) -> dict:
     latest = sorted(ckpts.glob("iter*.pt")) if ckpts.is_dir() else []
     if latest:
         model.load_checkpoint(latest[-1])
-    teacher = RPTeacher(TEACHER_DIR) if config.backend_kind == "real" else None
+    teacher = RPTeacher(TEACHER_DIR) if config.backend_kind != "fake" else None
     return run_rp_eval(config, model=model, backend=build_backend(config), states0=states,
                        intents=intents, teacher=teacher)
 

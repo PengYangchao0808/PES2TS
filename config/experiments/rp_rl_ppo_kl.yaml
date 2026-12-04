@@ -17,7 +17,7 @@ model:
   kind: rp_rl
   encoder: descriptor
   policy: gaussian
-  checkpoint: outputs/v7/bc/frozen_bc_seed17.pt   # PPO warm start from frozen BC
+  checkpoint: outputs/v5/runs/eg11_m00_s17/checkpoints/dual-decoder-qc-eg11-m00-s17/best.pt  # frozen V6 MOVE reference (sha 94fdfd08...)
 
 physics:
   backend: local_orca
