@@ -138,14 +138,18 @@ class RPTeacher:
         self._reader = RPTeacherReader(self.root)
         self._cache: dict[str, Any] = {}
 
+    def _ids(self) -> tuple:
+        ids = self._reader.reference_ids
+        return ids() if callable(ids) else tuple(ids)
+
     def has(self, reaction_id: str) -> bool:
-        return any(r.startswith(reaction_id + "::") for r in self._reader.reference_ids())
+        return any(r.startswith(reaction_id + "::") for r in self._ids())
 
     def bundle(self, state: RPPhysicalStateV1):
         rid = state.reaction_id
         if rid not in self._cache:
             best = None
-            for ref in self._reader.reference_ids():
+            for ref in self._ids():
                 if not ref.startswith(rid + "::"):
                     continue
                 loaded = self._reader.load(ref)
