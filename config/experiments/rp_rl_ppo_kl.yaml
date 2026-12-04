@@ -17,6 +17,7 @@ model:
   kind: rp_rl
   encoder: descriptor
   policy: gaussian
+  policy_init: outputs/v7/stage1/checkpoints/flow_round2.pt   # Stage-1 Flow anchor (V7-B) = KL anchor
   checkpoint: outputs/v5/runs/eg11_m00_s17/checkpoints/dual-decoder-qc-eg11-m00-s17/best.pt  # frozen V6 MOVE reference (sha 94fdfd08...)
 
 physics:
