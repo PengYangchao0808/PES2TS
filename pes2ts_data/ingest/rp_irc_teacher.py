@@ -129,16 +129,17 @@ def build_teacher_bundle(reaction_ids: Sequence[str], *, split: str = "train", o
         ts_xyz = np.asarray(ts_row["coordinates"], dtype=np.float64).reshape(frames.shape[1], 3)
         ts_index = int(row.get("ts_index", 0))
         # Integrator fix 2026-12-03 (Agent E finding): ~30% of ts.parquet rows are
-        # rigid-body displaced copies of the IRC TS frame (identity-order RMSD 2.5-6
-        # 鑴? Kabsch RMSD 0.000 鑴? identical elements/order).  The check protects atom
+        # rigid-body displaced copies of the IRC TS frame (identity-order RMSD 2.5-6 A,
+        # Kabsch RMSD 0.000 A, identical elements/order).  The check protects atom
         # ORDER, so compare after a Kabsch superposition; keep the direct value too.
         rot, trans = rigid_transform(frames[ts_index], ts_xyz)
         aligned = frames[ts_index] @ rot.T + trans
-        kabsch_rmsd = float(np.sqrt(((aligned - ts_xyz) ** 2).sum(axis=(1, 2)).mean()))
-        direct_rmsd = float(np.sqrt(((frames[ts_index] - ts_xyz) ** 2).sum(axis=(1, 2)).mean()))
+        kabsch_rmsd = float(np.sqrt(((aligned - ts_xyz) ** 2).sum() / len(ts_xyz)))
+        direct_rmsd = float(np.sqrt(((frames[ts_index] - ts_xyz) ** 2).sum() / len(ts_xyz)))
         _require(kabsch_rmsd <= TS_FRAME_RMSD_A, "ATOM_ORDER_MISMATCH",
                  f"{rid}: Kabsch RMSD TS vs TS frame {kabsch_rmsd:.3f} A > {TS_FRAME_RMSD_A} "
                  f"(direct {direct_rmsd:.3f} A)")
+        for side, branch in _branches(frames, ts_index):
             curve = IRCCurve.from_frames(branch, numbers)
             rel = f"curves/{rid}__{side}.npz"
             curve.save(out / rel)
