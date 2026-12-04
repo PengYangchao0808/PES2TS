@@ -57,7 +57,9 @@ class PPOUpdatePlan:
         logps, means, entropies, values = [], [], [], []
         width = sub.actions.shape[2]
         for (view,), action, (cview,) in zip(sub.views, sub.actions[:, 0], sub.critic_views, strict=True):
-            out = self.model.evaluate(view, action)
+            # batches are padded to the widest molecule; the policy lives on the view's atoms
+            n_atoms = int(view.active_mask.shape[0])
+            out = self.model.evaluate(view, action[:n_atoms])
             padded = torch.zeros((width, 3), dtype=torch.float32)
             padded[: out.mean.shape[0]] = out.mean
             logps.append(out.log_prob)
