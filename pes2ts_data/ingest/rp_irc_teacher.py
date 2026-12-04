@@ -1,7 +1,7 @@
 """Truth-isolated V7.0 teacher bundle ingest (the only V7 module importing ``truth_bridge``).
 
 ``build_teacher_bundle`` turns quarantined IRC frames into single-sided IRC
-Curve Bundles (plan 鎼?.1: branch -> TS, ``s=0`` at the relaxed end, ``s=1``
+Curve Bundles (plan 閹?.1: branch -> TS, ``s=0`` at the relaxed end, ``s=1``
 at the TS).  Fixed order: (1) split authorization **before any read** --
 ``confirm`` -> ``SEALED_SPLIT_ACCESS``, unknown -> ``UNKNOWN_SPLIT``
 (:func:`pes2ts_data.splits.policy.assert_sealed`), other splits ->
@@ -52,7 +52,7 @@ AUTHORIZED_SPLITS: Final[tuple[str, ...]] = ("train",)
 CALLER: Final[str] = "pes2ts_data.ingest.rp_irc_teacher"
 #: Branch splice: a consecutive step > SPLICE_FACTOR x median step separates the two sides.
 SPLICE_FACTOR: Final[float] = 5.0
-#: Identity-order TS-vs-TS-frame direct RMSD tolerance (鑴?.
+#: Identity-order TS-vs-TS-frame direct RMSD tolerance (閼?.
 TS_FRAME_RMSD_A: Final[float] = 0.05
 _TRUTH_LOG: Final[str] = "truth_access_log.jsonl"
 
@@ -101,7 +101,7 @@ def build_teacher_bundle(reaction_ids: Sequence[str], *, split: str = "train", o
     kwargs: dict[str, Any] = {"manifests_dir": manifests_dir,
                               "split_manifest_path": split_manifest_path, "caller": CALLER}
     # ``load_irc_index`` takes only ``manifests_dir`` (shape-only index; no split
-    # binding) 鈥?Integrator fix 2026-12-03 after the real bridge raised TypeError.
+    # binding) 閳?Integrator fix 2026-12-03 after the real bridge raised TypeError.
     index_rows = {str(r.get("reaction_id")): r
                   for r in truth_bridge.load_irc_index(manifests_dir=manifests_dir)}
     entries: list[dict[str, JSONValue]] = []
@@ -130,7 +130,7 @@ def build_teacher_bundle(reaction_ids: Sequence[str], *, split: str = "train", o
         ts_index = int(row.get("ts_index", 0))
         # Integrator fix 2026-12-03 (Agent E finding): ~30% of ts.parquet rows are
         # rigid-body displaced copies of the IRC TS frame (identity-order RMSD 2.5-6
-        # 脜, Kabsch RMSD 0.000 脜, identical elements/order).  The check protects atom
+        # 鑴? Kabsch RMSD 0.000 鑴? identical elements/order).  The check protects atom
         # ORDER, so compare after a Kabsch superposition; keep the direct value too.
         rot, trans = rigid_transform(frames[ts_index], ts_xyz)
         aligned = frames[ts_index] @ rot.T + trans
@@ -139,8 +139,6 @@ def build_teacher_bundle(reaction_ids: Sequence[str], *, split: str = "train", o
         _require(kabsch_rmsd <= TS_FRAME_RMSD_A, "ATOM_ORDER_MISMATCH",
                  f"{rid}: Kabsch RMSD TS vs TS frame {kabsch_rmsd:.3f} A > {TS_FRAME_RMSD_A} "
                  f"(direct {direct_rmsd:.3f} A)")
-        _require(float(direct[ts_index]) <= TS_FRAME_RMSD_A, "ATOM_ORDER_MISMATCH",
-        for side, branch in _branches(frames, ts_index):
             curve = IRCCurve.from_frames(branch, numbers)
             rel = f"curves/{rid}__{side}.npz"
             curve.save(out / rel)
