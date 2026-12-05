@@ -1,0 +1,54 @@
+# V7.0 Day-2 -- Stage 0 FROZEN-BC baseline on the locked 128-reaction validation subset.
+#
+# Real ORCA 6.1.1 GFN2-xTB, reward schema v2, MAXITER_SOFT circuit breaker (rp_environment_v2).
+# The frozen actor is the Stage-1 flow-adapted checkpoint (V7-B anchor, the PPO start point);
+# evaluation is seeded per episode slot so every paired evaluation is reproducible.
+#   driver: outputs/v7/day2/tools/day2_run.py baseline
+experiment_id: rp-rl-day2-bc
+seed: 17
+
+data:
+  store_manifest: "idx_v2:/pes2ts_data/v53mp_50k_data/idx_v2"
+  split_policy: frozen_crg_50k
+  cohort_manifest: data/manifests/v7_rl_pilot_5k_v1.json
+  inner_split: {function: pes2ts_v5.data.curve_strata.v53mp_pool_split, seed: 17, ratio: "80/20"}
+  roles: [interaction_train]   # the teacher-complete subset (2,671) lives entirely in interaction_train; confirm is SEALED
+
+model:
+  kind: rp_rl
+  encoder: descriptor
+  policy: gaussian
+  policy_init: outputs/v7/stage1/checkpoints/flow_round2.pt   # Stage-1 flow-adapted actor (V7-B) = Day-2 BC actor
+  checkpoint: outputs/v5/runs/eg11_m00_s17/checkpoints/dual-decoder-qc-eg11-m00-s17/best.pt  # frozen V6 MOVE reference (sha 94fdfd08...)
+
+physics:
+  backend: local_orca
+  orca_version: "6.1.1"
+
+training:
+  mode: rp_rl
+  device: cpu
+  cpu_threads: 1
+  rl:
+    physics: {method: GFN2-xTB, orca_version: "6.1.1", maxiter: 25, opt_level: LooseOpt, threads: 1,
+              wall_timeout_s: 600, constraint_epsilon_a: 1.0e-4, max_attempts: 2,
+              keep_output: failure_only}
+    rollout: {episodes_per_batch: 128, orca_workers: 4, max_steps: 48, seed: 17, budget: {steps: 48, gradient_calls: 1200, cpu_seconds: 3600, wall_seconds: 7200}, fixed_mask: true}
+    ppo: {gamma: 1.0, lam: 0.95, clip: 0.10, epochs: 3, actor_lr: 3.0e-5,
+          critic_lr: 3.0e-4, coef_value: 0.5, coef_kl: 0.0, coef_flow: 0.0, coef_bc: 0.0, coef_entropy: 0.0,
+          max_kl: 0.01, max_joint_kl: 0.02, minibatch_size: 16}
+    reward: {progress_weight: 10.0, perp_weight: 0.10, path_weight: 0.05, path_cap: 4.0, step_cost: 0.02,
+             maxiter_soft_penalty: 0.10, physical_abort_penalty: 10.0, success_bonus: 0.0, direction_weight: 0.0,
+             max_consecutive_soft: 2, max_total_soft: 5, c_ref: 6.0, l_max: 0.08, l_ref: 0.1535408972020069,
+             d_ref: 0.47718275492367995, h_s: 0.02, window: 0.05, jump: 0.02, backtrack: 0.02, kappa: 0.5,
+             d0: 0.08, u_max: 0.20}
+    resources: {host_commit_floor_gib: 10, vmmem_peak_gib: 20, circuit_break_commit_gib: 12, cpu_threads: 1, wall_hours: 18.0, checkpoint_every: 1, iterations: 1}
+
+campaign:
+  total_episodes: 128
+
+evaluation:
+  arms: [V7-DAY2-FROZEN-BC]
+  budget: {episodes: 128}
+  reports: [day2_baseline_bc_128]
+  fake_vs_real: real
