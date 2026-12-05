@@ -3,8 +3,7 @@
 Every config is a frozen ``slots`` dataclass.  ``from_payload`` refuses unknown
 keys with a typed :class:`RPConfigError`, ``to_payload`` is JSON-safe and
 ``config_hash`` is the canonical sha256 of the payload.  The rollout invariants
-of the RP-RL contract are enforced here: ``gamma`` exactly 1.0, ``B >= 1``,
-``W >= 1``, a fixed active mask, a mandatory budget and an explicit ``u_max``.
+are enforced here: ``gamma`` exactly 1.0, ``B >= 1``, ``W >= 1``, a fixed mask, a budget.
 """
 
 from __future__ import annotations
@@ -145,6 +144,8 @@ class RPPPOConfig(_Config):
     coef_flow: float = 0.1
     coef_entropy: float = 0.0
     max_kl: float = 0.02
+    max_joint_kl: float = float("inf")   # second KL guard: a step whose pre-update approx_kl exceeds it is skipped
+    coef_bc: float = 0.0                 # BC anchor penalty (MSE vs the initial actor mean, flow-normalised)
     clip_value: bool = True
     bootstrap_truncated: bool = True
     normalise_advantage: bool = True
@@ -153,14 +154,14 @@ class RPPPOConfig(_Config):
 
     def __post_init__(self) -> None:
         _require(self.gamma == 1.0, "PPO_GAMMA", f"gamma must be 1.0, got {self.gamma}")
-        _require(0.0 < self.lam <= 1.0, "PPO_LAM", "lam must be in (0, 1]")
-        _require(0.0 < self.clip < 1.0, "PPO_CLIP", "clip must be in (0, 1)")
+        _require(0.0 < self.lam <= 1.0 and 0.0 < self.clip < 1.0 and self.max_kl > 0.0 and self.flow_d0 > 0.0
+                 and self.max_joint_kl > 0.0, "PPO_SCALE",
+                 "need 0 < lam <= 1, 0 < clip < 1, max_kl / max_joint_kl / flow_d0 > 0")
         _require(self.epochs >= 1 and self.minibatch_size >= 1, "PPO_EPOCHS",
                  "epochs >= 1 and minibatch_size >= 1")
-        for name in ("actor_lr", "critic_lr", "coef_value", "coef_kl", "coef_flow", "coef_entropy"):
+        for name in ("actor_lr", "critic_lr", "coef_value", "coef_kl", "coef_flow", "coef_entropy", "coef_bc"):
             _require(getattr(self, name) >= 0.0, "PPO_NEGATIVE", f"{name} must be >= 0")
-        _require(self.actor_lr > 0.0 and self.critic_lr > 0.0, "PPO_LR", "learning rates must be > 0")
-        _require(self.max_kl > 0.0 and self.flow_d0 > 0.0, "PPO_SCALE", "max_kl and flow_d0 must be > 0")
+        _require(self.critic_lr > 0.0, "PPO_LR", "critic_lr must be > 0 (actor_lr == 0 = frozen-actor warm-up)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -329,8 +330,7 @@ class RPRunConfig(_Config):
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, JSONValue], **overrides: Any) -> "RPRunConfig":
-        """``payload`` is the YAML ``training.rl`` block; ``run_id`` / ``reference`` /
-        ``outputs_root`` / ``backend_kind`` may be supplied as keyword overrides."""
+        """``payload`` is the YAML ``training.rl`` block; the other names are keyword overrides."""
         body = {k: v for k, v in payload.items() if k != "schema_version"}
         if "schema_version" in payload:
             _require(payload["schema_version"] == CONFIG_SCHEMA_VERSION, "CONFIG_SCHEMA",

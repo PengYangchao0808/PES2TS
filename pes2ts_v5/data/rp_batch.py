@@ -61,6 +61,9 @@ class RPOnPolicyBatch:
     #: and inherited by every minibatch (see ``advantage_statistics``).
     advantage_mean: float | None = None
     advantage_std: float | None = None
+    #: BC anchor targets (initial-actor mean per step, ``[B,T,N,3]``) and their mask.
+    anchor_targets: torch.Tensor | None = None
+    anchor_mask: torch.Tensor | None = None
 
     # -- guards ----------------------------------------------------------------
     @property
@@ -131,6 +134,8 @@ class RPOnPolicyBatch:
             terminated=pick(self.terminated).unsqueeze(1), truncated=pick(self.truncated).unsqueeze(1),
             bootstrap_values=pick(self.bootstrap_values),
             flow_targets=pick(self.flow_targets).unsqueeze(1), flow_mask=pick(self.flow_mask).unsqueeze(1),
+            anchor_targets=None if self.anchor_targets is None else pick(self.anchor_targets).unsqueeze(1),
+            anchor_mask=None if self.anchor_mask is None else pick(self.anchor_mask).unsqueeze(1),
             episode_ids=[self.episode_ids[int(i)] for i in b.tolist()],
             views=[[self.views[int(bi)][int(ti)]] for bi, ti in coord.tolist()],
             critic_views=[[self.critic_views[int(bi)][int(ti)]] for bi, ti in coord.tolist()],
@@ -189,6 +194,14 @@ def build_batch(episodes: list[RPEpisode], *, config, batch_id: str, order_seed:
             if tr is not None:
                 flow_t[bi, ti, :tr.target_active_action.shape[0]] = torch.as_tensor(tr.target_active_action)
                 flow_m[bi, ti] = True
+    anchor_t = anchor_m = None
+    if any(ep.anchor_means for ep in episodes):      # BC anchor targets (initial-actor mean at each step)
+        anchor_t, anchor_m = torch.zeros_like(flow_t), torch.zeros_like(flow_m)
+        for bi, ep in enumerate(episodes):
+            for ti, arr in enumerate(ep.anchor_means):
+                if arr is not None:
+                    anchor_t[bi, ti, :arr.shape[0]] = torch.as_tensor(np.asarray(arr, dtype=np.float32))
+                    anchor_m[bi, ti] = True
     bootstrap = values[torch.arange(bsz), (mask.sum(1) - 1).clamp(min=0)].clone()
     bootstrap = torch.where(trunc[torch.arange(bsz), (mask.sum(1) - 1).clamp(min=0)], bootstrap,
                             torch.zeros_like(bootstrap))
@@ -211,7 +224,7 @@ def build_batch(episodes: list[RPEpisode], *, config, batch_id: str, order_seed:
         views=[[v for v in ep.actor_views] + [None] * (t_len - ep.length) for ep in episodes],
         critic_views=[[v for v in ep.critic_views] + [None] * (t_len - ep.length) for ep in episodes],
         role="ppo", order_seed=order_seed, meta={"reward_spec_sha256": episodes[0].reward_spec_sha256},
-        advantage_mean=adv_mean, advantage_std=adv_std)
+        advantage_mean=adv_mean, advantage_std=adv_std, anchor_targets=anchor_t, anchor_mask=anchor_m)
 
 
 __all__ = ["BATCH_SCHEMA", "RPBatchError", "RPOnPolicyBatch", "build_batch"]

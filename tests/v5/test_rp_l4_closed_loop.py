@@ -16,6 +16,7 @@ counts, single-sample minibatches) and assert that the actor really moves.
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
 
 import numpy as np
@@ -24,6 +25,8 @@ import torch
 
 from pes2ts_core.contracts.rp_actions import RPBudget, RPPhysicalStateV1
 from pes2ts_core.contracts.rp_records import canonical_sha256
+from pes2ts_core.utils.hashing import sha256_file
+from pes2ts_v5.configs.rl import TEACHER_SUBSET_SHA256
 from pes2ts_v5.configs.schema import load_experiment_config
 from pes2ts_v5.data.forward_view_build import IntentRecord
 from pes2ts_v5.data.rp_batch import build_batch
@@ -31,15 +34,12 @@ from pes2ts_v5.data.rp_rollout import collect_episode
 from pes2ts_v5.runner import run_smoke, run_train
 from pes2ts_v5.training.ppo import PPOUpdatePlan
 from pes2ts_v5.training.rp_dispatch import (
-    _SMOKE_MASK,
-    _SMOKE_XYZ,
-    _SMOKE_Z,
     RPTrainer,
-    _smoke_inputs,
     build_backend,
     make_collector,
     rp_run_config,
 )
+from pes2ts_v5.training.rp_smoke import _SMOKE_MASK, _SMOKE_XYZ, _SMOKE_Z, _smoke_inputs
 from pes2ts_v5.training.rl_runner import build_model, restore_rng, run_rp_train
 
 YAML = "config/experiments/rp_rl_smoke.yaml"
@@ -104,11 +104,16 @@ def test_runner_path_actor_really_updates(tmp_path, monkeypatch):
     """Phase-1 gate: end to end through ``runner.run_train`` on the P0 trigger config."""
     import pes2ts_v5.training.rp_dispatch as rd
 
+    monkeypatch.setenv("PES2TS_RP_OUTPUTS_ROOT", str(tmp_path / "store"))   # never the repo outputs dir
     exp, cfg = _config()
     states, intents = _mixed_inputs()
     monkeypatch.setattr(rd, "_prepare", lambda exp, role="interaction_train", inputs_dir=None: (cfg, states, intents))
     summary = run_train(exp, out_dir=tmp_path)
     assert summary["iterations"] == 2 and len(set(summary["consumed_batch_ids"])) == 2
+    manifest = json.loads((tmp_path / "store" / cfg.run_id / "run_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["teacher_subset_sha256"] == TEACHER_SUBSET_SHA256 and manifest["teacher_subset_part"] == "train"
+    assert manifest["normalize_reward_online"] is False and manifest["actor_stall_abort"] == 2
+    assert manifest["reward_scales"]["l_ref"] == cfg.reward.l_ref and manifest["bc_anchor"] is False
     for entry in summary["history"]:
         upd, ppo = entry["update"], entry["ppo"]
         assert ppo["completed"] and ppo["batch_consumed"] and ppo["n_steps"] == 2 * 16   # 4 episodes x 4 steps, 2 epochs
@@ -126,6 +131,54 @@ def test_runner_path_actor_really_updates(tmp_path, monkeypatch):
     assert len(frozen) == 1                                                        # frozen backbone never changed
     assert torch.load(ckpts[0], map_location="cpu", weights_only=False)["frozen_sha256"] == \
         build_model(cfg).frozen_sha256
+
+
+def test_critic_warmup_freezes_the_actor(tmp_path, monkeypatch):
+    """Stage A: ``actor_lr = 0`` keeps the actor bit-identical while the critic learns;
+    the actor-stall breaker is off during a warm-up."""
+    import pes2ts_v5.training.rp_dispatch as rd
+
+    monkeypatch.setenv("PES2TS_RP_OUTPUTS_ROOT", str(tmp_path / "store"))
+    exp, cfg = _config(actor_lr=0.0)
+    states, intents = _mixed_inputs()
+    monkeypatch.setattr(rd, "_prepare", lambda exp, role="interaction_train", inputs_dir=None: (cfg, states, intents))
+    summary = run_train(exp, out_dir=tmp_path)
+    assert "abort_reason" not in summary and summary["iterations"] == 2
+    for entry in summary["history"]:
+        upd, ppo = entry["update"], entry["ppo"]
+        assert upd["actor_param_delta"] == 0.0 and upd["policy_version_after"] == upd["policy_version_before"]
+        assert upd["critic_param_delta"] > 0.0 and upd["actor_grad_norm_mean"] > 0.0    # gradient flows, lr is 0
+        assert upd["skipped_joint_kl"] == 0 and ppo["completed"]
+
+
+def test_policy_init_bc_anchor_and_joint_kl_guard(tmp_path, monkeypatch):
+    """Stage B wiring: warm start from a checkpoint (actor+critic), BC anchor penalty
+    against the initial actor, and the second KL guard that skips drifted steps."""
+    import pes2ts_v5.training.rp_dispatch as rd
+
+    monkeypatch.setenv("PES2TS_RP_OUTPUTS_ROOT", str(tmp_path / "store"))
+    exp, cfg = _config(epochs=1)
+    states, intents = _mixed_inputs()
+    monkeypatch.setattr(rd, "_prepare", lambda exp, role="interaction_train", inputs_dir=None: (cfg, states, intents))
+    run_train(exp, out_dir=tmp_path)
+    ck = tmp_path / cfg.run_id / "checkpoints" / "iter00001.pt"
+    loaded_version = torch.load(ck, map_location="cpu", weights_only=False)["policy_version"]
+
+    exp2, cfg2 = _config(epochs=1, coef_bc=0.05, max_joint_kl=1e-12)
+    cfg2 = dataclasses.replace(cfg2, run_id="rp-rl-init")
+    extras = {**(exp2.rp_rl_extras or {}), "model": {**(exp2.rp_rl_extras or {}).get("model", {}),
+                                                     "policy_init": str(ck)}}
+    exp2 = exp2.model_copy(update={"rp_rl_extras": extras})
+    monkeypatch.setattr(rd, "_prepare", lambda exp, role="interaction_train", inputs_dir=None: (cfg2, states, intents))
+    summary = run_train(exp2, out_dir=tmp_path / "second")
+    upd, ppo = summary["history"][0]["update"], summary["history"][0]["ppo"]
+    assert upd["policy_version_before"] == loaded_version                       # actor warm-started from the file
+    steps = ppo["history"]
+    assert steps[0]["bc_loss"] == 0.0 and max(s["bc_loss"] for s in steps[1:]) > 0.0   # anchor = initial actor
+    assert upd["skipped_joint_kl"] >= 1 and upd["skipped_joint_kl"] < ppo["n_steps"]
+    assert upd["actor_param_delta"] > 0.0                                          # only the non-drifted steps applied
+    manifest = json.loads((tmp_path / "store" / "rp-rl-init" / "run_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["init"]["actor"]["sha256"] == sha256_file(ck) and manifest["bc_anchor"] is True
 
 
 def test_runner_path_matches_direct_ppo_update_on_fixed_buffer(tmp_path):

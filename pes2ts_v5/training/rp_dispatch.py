@@ -11,6 +11,7 @@ the PPO batch size ``B`` is independent.
 from __future__ import annotations
 
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
@@ -19,7 +20,7 @@ import numpy as np
 import torch
 
 from pes2ts_core.contracts.rp_actions import ACTION_STD_A, RPPhysicalStateV1
-from pes2ts_core.contracts.rp_records import RPTeacherRecordV1, canonical_sha256
+from pes2ts_core.contracts.rp_records import RPTeacherRecordV1
 from pes2ts_core.evaluation.causal_alignment import CausalAlignmentConfig
 from pes2ts_core.evaluation.curve_metrics import RPTeacherConfig, step_teacher
 from pes2ts_core.evaluation.global_alignment import GlobalAlignmentConfig
@@ -31,13 +32,19 @@ from pes2ts_core.utils.hashing import sha256_file
 from pes2ts_data.readers.rp_teacher import RPTeacherReader
 from pes2ts_v5.configs.rl import TEACHER_SUBSET_FILE, TEACHER_SUBSET_SHA256, RPRunConfig
 from pes2ts_v5.configs.schema import ExperimentConfig
-from pes2ts_v5.data.forward_view_build import IntentRecord
-from pes2ts_v5.data.rp_rollout import FakeTeacher, collect_episode
+from pes2ts_v5.data.rp_rollout import collect_episode
 from pes2ts_v5.training.rl_runner import (
     build_model,
     run_rp_eval,
     run_rp_smoke,
     run_rp_train,
+)
+from pes2ts_v5.training.rp_init import ActorAnchor, load_init
+from pes2ts_v5.training.rp_smoke import (
+    _SMOKE_XYZ,
+    CohortFakeTeacher,
+    FakeInputsBackend,
+    _smoke_inputs,
 )
 from pes2ts_v5.training.trainer import TrainConfig, V5Trainer
 
@@ -51,7 +58,13 @@ class RPDispatchError(RuntimeError):
     """Typed dispatch failure (config / inputs / backend)."""
 
 
-def rp_run_config(exp: ExperimentConfig, *, outputs_root: str = "outputs/v7/runs") -> RPRunConfig:
+#: Rollout records go to ``PES2TS_RP_OUTPUTS_ROOT`` when set (WSL-local disk for long
+#: runs; never the 9p mount), else ``outputs/v7/runs``.
+#: Actor stall breaker for real PPO runs (off while the actor is frozen for warm-up).
+ACTOR_STALL_ABORT_ITERATIONS = 2
+
+
+def rp_run_config(exp: ExperimentConfig, *, outputs_root: str | None = None) -> RPRunConfig:
     """Project the experiment YAML (``training.rl`` + rp_rl_extras) onto RPRunConfig."""
     extras = exp.rp_rl_extras or {}
     payload: dict[str, Any] = dict(exp.training.rl or {})
@@ -68,8 +81,16 @@ def rp_run_config(exp: ExperimentConfig, *, outputs_root: str = "outputs/v7/runs
     if "u_max" in payload.get("reward", {}):  # YAML mirror -> canonical actor cap
         payload.setdefault("actor", {})["u_max"] = float(payload["reward"]["u_max"])
     return RPRunConfig.from_payload(payload, run_id=exp.experiment_id, reference=reference,
-                                   backend_kind=backend, seed=exp.seed, outputs_root=outputs_root,
-                                   teacher_subset_sha256=TEACHER_SUBSET_SHA256)
+                                    backend_kind=backend, seed=exp.seed,
+                                    outputs_root=outputs_root or os.environ.get("PES2TS_RP_OUTPUTS_ROOT", "outputs/v7/runs"),
+                                    teacher_subset_sha256=TEACHER_SUBSET_SHA256)
+
+
+def _init_paths(exp: ExperimentConfig) -> dict[str, str]:
+    """Warm starts declared under ``model:``: ``policy_init`` -> actor, ``critic_init`` -> critic."""
+    model = (exp.rp_rl_extras or {}).get("model") or {}
+    return {"actor" if key == "policy_init" else "critic": str(model[key])
+            for key in ("policy_init", "critic_init") if model.get(key)}
 
 
 def _grad_norm(module) -> float:
@@ -118,12 +139,17 @@ class RPTrainer(V5Trainer):
 
 
 def make_collector(workers: int) -> Callable:
-    """Thread-pool episode collector (W-bounded); model stays frozen in eval mode."""
-    def collect(model, backend, config, states0, intents, teacher, *, role, iteration, n):
+    """Thread-pool episode collector (W-bounded); model stays frozen in eval mode.
+
+    Sampling is seeded per episode slot (``rollout.seed * 1_000_003 + b``) so paired
+    evaluations are reproducible; ``anchor`` (optional) feeds the BC anchor penalty.
+    """
+    def collect(model, backend, config, states0, intents, teacher, *, role, iteration, n, anchor=None):
         def one(b: int):
             st = states0[(iteration * n + b) % len(states0)]
             return collect_episode(model, st, backend, config=config, intent=intents[st.reaction_id],
-                                   teacher=teacher, shield=_shield, role=role)
+                                   teacher=teacher, shield=_shield, role=role,
+                                   seed=int(config.rollout.seed) * 1_000_003 + b, anchor=anchor)
         with ThreadPoolExecutor(max_workers=max(1, int(workers))) as pool:
             return list(pool.map(one, range(n)))
     return collect
@@ -133,19 +159,6 @@ def _shield(state: RPPhysicalStateV1, sampled: np.ndarray):
     """Legality only (Agent A's chemical shield); log-prob is computed from the policy."""
     return shield_action(state, state.action_space(), sampled, mean=np.zeros_like(sampled),
                          std=ACTION_STD_A)
-
-
-class FakeInputsBackend(FakeRelaxBackend):
-    """Fake backend for real cohort geometries: the proposed frame is the well centre."""
-
-    kind = "fake"
-
-    def __init__(self, **kw) -> None:
-        super().__init__(target_xyz=np.zeros((1, 3)), **kw)
-
-    def submit(self, request):  # type: ignore[override]
-        self.target_xyz = np.asarray(request["source"]["xyz"], dtype=np.float64)  # type: ignore[index]
-        return super().submit(request)
 
 
 class RPTeacher:
@@ -218,20 +231,6 @@ def teacher_subset(part: str = "train") -> tuple[list[str], dict[str, Any]]:
     return list(doc["partition"][f"{part}_reaction_ids"]), doc
 
 
-class CohortFakeTeacher:
-    """Fake teacher for engineering runs on mixed-size cohorts: one harmonic
-    well per atom count (``FakeTeacher`` is bound to a single geometry)."""
-
-    def __init__(self) -> None:
-        self._teachers: dict[int, FakeTeacher] = {}
-
-    def __call__(self, transitions, state: RPPhysicalStateV1) -> RPTeacherRecordV1 | None:
-        key = len(state.atomic_numbers)
-        if key not in self._teachers:
-            self._teachers[key] = FakeTeacher(state.xyz)
-        return self._teachers[key](transitions, state)
-
-
 def build_backend(config: RPRunConfig, launcher=None, *, evidence_dir=None):
     if config.backend_kind != "fake":
         return LocalOrcaRelaxBackend(launcher=launcher, max_workers=int(config.rollout.orca_workers),
@@ -280,21 +279,27 @@ def run_rp_train_cmd(exp: ExperimentConfig, *, resume=None, out_dir=None, device
     config, states, intents = _prepare(exp)
     run_root = Path(out_dir or config.outputs_root) / config.run_id
     model = build_model(config)
+    init = {} if resume else (load_init(model, **_init_paths(exp)) if _init_paths(exp) else {})
+    anchor = ActorAnchor(model.actor) if config.ppo.coef_bc > 0.0 else None   # BC anchor = the initial actor
     trainer = RPTrainer(model, config, exp=exp, out_dir=run_root)
     # The fake engineering loop needs a reward signal too: without a teacher every
     # advantage is zero and the actor can never move (V7.0 P0, 2026-12-05).
     teacher = RPTeacher(TEACHER_DIR, reward=config.reward) if config.backend_kind != "fake" else CohortFakeTeacher()
+    stall = 0 if config.ppo.actor_lr == 0.0 else ACTOR_STALL_ABORT_ITERATIONS      # warm-up freezes the actor
     return run_rp_train(config, model=model, backend=build_backend(config, evidence_dir=run_root / "evidence"),
                         states0=states, intents=intents, backward_step=trainer.backward_step, teacher=teacher,
                         optimizer_state=trainer.optimizer.state_dict,
                         load_optimizer_state=trainer.optimizer.load_state_dict, resume_from=resume,
                         checkpoint_dir=run_root / "checkpoints", step_metrics=trainer.step_metrics,
-                        collector=make_collector(config.rollout.orca_workers),
-                        manifest_extra=run_manifest_extra(config, "train", len(states)))
+                        collector=make_collector(config.rollout.orca_workers), anchor=anchor,
+                        abort_on_actor_stall=stall,
+                        manifest_extra=run_manifest_extra(config, "train", len(states), init=init,
+                                                          bc_anchor=anchor is not None, actor_stall_abort=stall,
+                                                          policy_version_start=model.policy_version))
 
 
-def run_manifest_extra(config: RPRunConfig, part: str, n_states: int) -> dict[str, Any]:
-    """Day-2 locks written into every run manifest (subset + frozen reward scales)."""
+def run_manifest_extra(config: RPRunConfig, part: str, n_states: int, **extra: Any) -> dict[str, Any]:
+    """Day-2 locks written into every run manifest (subset + frozen reward scales + init)."""
     _, subset = teacher_subset(part)
     reward = config.reward.to_payload()
     return {"teacher_subset_file": TEACHER_SUBSET_FILE, "teacher_subset_sha256": TEACHER_SUBSET_SHA256,
@@ -303,7 +308,7 @@ def run_manifest_extra(config: RPRunConfig, part: str, n_states: int) -> dict[st
             "reward_scales_file": "config/registry/rp_reward_scales_v1.json",
             "reward_scales": {k: reward[k] for k in ("l_max", "l_ref", "d_ref", "c_ref", "physical_abort_penalty",
                                                       "max_consecutive_soft", "max_total_soft")},
-            "normalize_reward_online": False}
+            "normalize_reward_online": False, **extra}
 
 
 def run_rp_eval_cmd(exp: ExperimentConfig, *, out_dir=None) -> dict:
@@ -318,26 +323,6 @@ def run_rp_eval_cmd(exp: ExperimentConfig, *, out_dir=None) -> dict:
                        intents=intents, teacher=teacher)
 
 
-_SMOKE_XYZ = np.array([[1.07, 0.0, 0.0], [0.0, 0.0, 0.0], [-1.30, 0.25, 0.0], [0.0, 1.40, 0.10]])
-_SMOKE_Z = (1, 6, 1, 8)
-_SMOKE_MASK = (True, True, True, False)
-
-
-def _smoke_inputs(n: int = 4):
-    """Tiny synthetic H-transfer states + intents (engineering smoke only, fake backend)."""
-    from pes2ts_core.contracts.rp_actions import RPBudget
-
-    states = [RPPhysicalStateV1(
-        reaction_id=f"RXN_SMOKE_{i:04d}", episode_id=f"RXN_SMOKE_{i:04d}:ep0", step_id=0,
-        atomic_numbers=_SMOKE_Z, xyz=_SMOKE_XYZ.copy(), charge=0, multiplicity=1,
-        reaction_graph_ref=canonical_sha256({"edits": [[0, 1], [0, 2]], "i": i}),
-        active_mask=_SMOKE_MASK, budget_remaining=RPBudget(48, 1200, 3600.0, 7200.0)) for i in range(n)]
-    intent = IntentRecord(curve_id="smoke", direction="forward", atoms=_SMOKE_Z,
-                          orders={(0, 1): (1.0, 0.0), (0, 2): (0.0, 1.0)},
-                          delta_b={(0, 1): -1.0, (0, 2): 1.0}, cv_coordinates=((0, 2),))
-    return states, {s.reaction_id: intent for s in states}
-
-
 def run_rp_smoke_cmd(exp: ExperimentConfig, *, out_dir=None) -> dict:
     states, intents = _smoke_inputs()
     config = rp_run_config(exp)
@@ -345,5 +330,3 @@ def run_rp_smoke_cmd(exp: ExperimentConfig, *, out_dir=None) -> dict:
     return run_rp_smoke(config, states0=states, intents=intents, backward_step=None,
                         backend=FakeRelaxBackend(target_xyz=_SMOKE_XYZ, name="fake_smoke", residual=0.05),
                         checkpoint_dir=run_root / "checkpoints", outputs_root=config.outputs_root)
-
-

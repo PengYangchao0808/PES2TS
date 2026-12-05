@@ -108,14 +108,27 @@ class RPRunState:
 
 def _collect(model: RPActorCritic, backend: RelaxBackend, config, states0: list[RPPhysicalStateV1],
              intents: dict[str, IntentRecord], teacher: TeacherCallable | None, *, role: str,
-             iteration: int, n: int) -> list[RPEpisode]:
-    return [collect_episode(model, states0[(iteration * n + b) % len(states0)], backend, config=config,
-                            intent=intents[states0[(iteration * n + b) % len(states0)].reaction_id],
-                            teacher=teacher, role=role) for b in range(n)]
+             iteration: int, n: int, anchor=None) -> list[RPEpisode]:
+    def one(b: int) -> RPEpisode:
+        st = states0[(iteration * n + b) % len(states0)]
+        return collect_episode(model, st, backend, config=config, intent=intents[st.reaction_id],
+                               teacher=teacher, role=role, seed=int(config.rollout.seed) * 1_000_003 + b,
+                               anchor=anchor)
+    return [one(b) for b in range(n)]
 
 
 def _param_snapshot(module) -> dict[str, torch.Tensor]:
     return {n: p.detach().clone() for n, p in module.named_parameters() if p.requires_grad}
+
+
+def _episode_summary(e: RPEpisode) -> dict[str, Any]:
+    """Compact per-episode record of one training batch (rewards, progress, physics cost)."""
+    last = e.teacher_records[-1] if e.teacher_records else None
+    return {"episode_id": e.episode_id, "steps": e.length, "termination_reason": e.record.termination_reason,
+            "total_reward": float(sum(t.reward_total or 0.0 for t in e.transitions)),
+            "progress_last": None if last is None else float(last.causal_progress_signed),
+            "orca_calls": int(sum(t.n_gradient_eval or 0 for t in e.transitions)),
+            "soft_steps": int(e.record.candidate_frames.get("maxiter_soft_steps", 0))}
 
 
 def _param_delta(before: dict[str, torch.Tensor], module) -> float:
@@ -133,14 +146,18 @@ def run_rp_train(config, *, model: RPActorCritic, backend: RelaxBackend, states0
                  flow_episodes: list[RPEpisode] | None = None,
                  iterations: int | None = None, collector: Collector | None = None,
                  step_metrics: Callable[[], dict[str, float] | None] | None = None,
-                 abort_on_actor_stall: int = 0, manifest_extra: dict[str, Any] | None = None) -> dict[str, Any]:
+                 abort_on_actor_stall: int = 0, manifest_extra: dict[str, Any] | None = None,
+                 anchor=None) -> dict[str, Any]:
     """PPO loop over ``iterations``; returns a run summary (exact-resume safe).
 
     First-class update monitors are written to ``history[i]["update"]``:
     ``actor_param_delta`` / ``actor_grad_norm_*`` / ``policy_version`` before and
     after the update.  ``abort_on_actor_stall > 0`` stops the run (summary key
     ``abort_reason = "ACTOR_STALL"``) after that many consecutive iterations in
-    which the actor parameters did not move.
+    which the actor parameters did not move.  ``config.ppo.max_joint_kl`` is the
+    second KL guard: a minibatch whose pre-update ``approx_kl`` against the
+    collection policy already exceeds it is NOT applied (the step is rolled
+    back by skipping it; counted in ``update.skipped_joint_kl``).
     """
     n_iter = int(iterations or config.resource.iterations)
     bsz = int(config.rollout.episodes_per_batch)
@@ -162,15 +179,19 @@ def run_rp_train(config, *, model: RPActorCritic, backend: RelaxBackend, states0
     stall, abort_reason = 0, None
     while state.iteration < n_iter:
         it = state.iteration
-        episodes = collect(model, backend, config, states0, intents, teacher, role="ppo", iteration=it, n=bsz)
+        episodes = collect(model, backend, config, states0, intents, teacher, role="ppo", iteration=it, n=bsz,
+                           anchor=anchor)
         for ep in episodes:
             store.append_episode(ep)
         batch = build_batch(episodes, config=config.ppo, batch_id=f"it{it:05d}",
                             order_seed=int(config.rollout.seed) * 1000 + it)
         actor_before, critic_before = _param_snapshot(model.actor), _param_snapshot(model.critic)
-        version_before, grad_norms = model.policy_version, []
+        version_before, grad_norms, skipped_joint = model.policy_version, [], 0
         plan = PPOUpdatePlan(model, batch, config.ppo)
         for step in plan:
+            if step.breakdown.approx_kl > float(config.ppo.max_joint_kl):
+                skipped_joint += 1          # severe drift vs the collection policy: do not apply this update
+                continue
             backward_step(step.loss)
             probe = step_metrics() if step_metrics is not None else getattr(backward_step, "last_grad_norms", None)
             if isinstance(probe, dict):
@@ -179,10 +200,7 @@ def run_rp_train(config, *, model: RPActorCritic, backend: RelaxBackend, states0
         plan.assert_consumed()
         state.consumed_batch_ids.append(batch.batch_id)
         entry: dict[str, Any] = {"iteration": it, "ppo": plan.summary(),
-                                 "episodes": [{"episode_id": e.episode_id, "steps": e.length,
-                                               "termination_reason": e.record.termination_reason,
-                                               "total_reward": float(sum(t.reward_total or 0.0 for t in e.transitions))}
-                                              for e in episodes]}
+                                 "episodes": [_episode_summary(e) for e in episodes]}
         if flow_episodes:
             loss, report = flow_adapt_round(model, flow_episodes, config=config)
             if report["n_samples"]:
@@ -196,7 +214,7 @@ def run_rp_train(config, *, model: RPActorCritic, backend: RelaxBackend, states0
             "actor_grad_norm_mean": (sum(grad_norms) / len(grad_norms)) if grad_norms else None,
             "actor_grad_norm_max": max(grad_norms) if grad_norms else None,
             "actor_zero_grad_steps": sum(1 for g in grad_norms if g == 0.0),
-            "grad_probe_steps": len(grad_norms)}
+            "grad_probe_steps": len(grad_norms), "skipped_joint_kl": skipped_joint}
         state.history.append(entry)
         state.iteration += 1
         if checkpoint_dir is not None and it % int(config.resource.checkpoint_every) == 0:

@@ -101,6 +101,7 @@ class RPEpisode:
     reward_spec_sha256: str
     seed: int = 0
     extra: dict[str, Any] = field(default_factory=dict)
+    anchor_means: list = field(default_factory=list)   # BC anchor mean per step (None when no anchor)
 
     @property
     def length(self) -> int:
@@ -121,8 +122,12 @@ def _make_action(state: RPPhysicalStateV1, policy, decision: ShieldDecision) -> 
 def collect_episode(model: RPActorCritic, state0: RPPhysicalStateV1, backend: RelaxBackend, *,
                     config, intent: IntentRecord, teacher: TeacherCallable | None = None,
                     shield: ShieldCallable | None = None, seed: int | None = None, role: str = "ppo",
-                    start_state: RPPhysicalStateV1 | None = None) -> RPEpisode:
-    """Run one episode with frozen weights: policy -> shield -> ``physical_step`` -> records."""
+                    start_state: RPPhysicalStateV1 | None = None, anchor=None) -> RPEpisode:
+    """Run one episode with frozen weights: policy -> shield -> ``physical_step`` -> records.
+
+    ``seed`` makes the sampled actions reproducible for that episode slot;
+    ``anchor(view, model)`` (optional) returns the frozen BC-actor mean at each step.
+    """
     if role not in ("ppo", "flow", "eval"):
         raise RPRolloutError("ROLE_INVALID", f"role {role!r} must be ppo|flow|eval")
     shield = shield or minimal_legality_check
@@ -199,6 +204,7 @@ def collect_episode(model: RPActorCritic, state0: RPPhysicalStateV1, backend: Re
             episode.teacher_records.append(teacher_record)
             episode.actor_views.append(view)
             episode.critic_views.append(critic_view)
+            episode.anchor_means.append(None if anchor is None else np.asarray(anchor(view, model)))
             episode.values.append(value)
             episode.log_probs.append(logp if logp is not None else float("nan"))
             parent_sha = record.record_sha256()

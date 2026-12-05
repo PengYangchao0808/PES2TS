@@ -46,13 +46,15 @@ class RPLossBreakdown:
     ratio_max: float
     kl_mean: float
     n_valid: int
+    bc_loss: float = 0.0
 
     def stats(self) -> dict[str, float | int]:
         return {"policy_loss": float(self.policy_loss), "value_loss": float(self.value_loss),
                 "kl_loss": float(self.kl_loss), "entropy": float(self.entropy),
                 "flow_loss": float(self.flow_loss), "approx_kl": self.approx_kl,
                 "clip_frac": self.clip_frac, "ratio_mean": self.ratio_mean, "ratio_min": self.ratio_min,
-                "ratio_max": self.ratio_max, "kl_mean": self.kl_mean, "n_valid": self.n_valid}
+                "ratio_max": self.ratio_max, "kl_mean": self.kl_mean, "n_valid": self.n_valid,
+                "bc_loss": self.bc_loss}
 
 
 def _checked(x: torch.Tensor, shape: torch.Size, name: str) -> torch.Tensor:
@@ -110,8 +112,14 @@ def ppo_loss(batch: RPOnPolicyBatch, *, new_policy, values: torch.Tensor, config
     k_active = (comp.sum(dim=(2, 3)) / 3.0).clamp(min=1.0)       # K = number of active atoms
     per_t = F.huber_loss(mean_new, batch.flow_targets * comp, reduction="none", delta=1.0).sum(dim=(2, 3))
     flow_loss = ((per_t / (k_active * config.flow_d0 ** 2)) * flow_mask).sum() / flow_mask.sum().clamp(min=1)
+    bc_loss = mean_new.new_zeros(())
+    if getattr(config, "coef_bc", 0.0) > 0.0 and batch.anchor_mask is not None:
+        # BC anchor: Huber distance to the frozen initial-actor mean (flow-normalised)
+        per_a = F.huber_loss(mean_new, batch.anchor_targets * comp, reduction="none", delta=1.0).sum(dim=(2, 3))
+        bc_loss = ((per_a / (k_active * config.flow_d0 ** 2)) * batch.anchor_mask).sum() \
+            / batch.anchor_mask.sum().clamp(min=1)
     loss = policy_loss + config.coef_value * value_loss + kl_loss - config.coef_entropy * entropy \
-        + config.coef_flow * flow_loss
+        + config.coef_flow * flow_loss + getattr(config, "coef_bc", 0.0) * bc_loss
     if not bool(torch.isfinite(loss)):
         raise RPLossError("NONFINITE_LOSS", "total loss is non-finite")
     with torch.no_grad():
@@ -122,7 +130,7 @@ def ppo_loss(batch: RPOnPolicyBatch, *, new_policy, values: torch.Tensor, config
         loss=loss, policy_loss=policy_loss.detach(), value_loss=value_loss.detach(), kl_loss=kl_loss.detach(),
         entropy=entropy.detach(), flow_loss=flow_loss.detach(), approx_kl=approx_kl, clip_frac=clip_frac,
         ratio_mean=float(ratio_m.mean()), ratio_min=float(ratio_m.min()), ratio_max=float(ratio_m.max()),
-        kl_mean=float(kl_mean.detach()), n_valid=n_valid)
+        kl_mean=float(kl_mean.detach()), n_valid=n_valid, bc_loss=float(bc_loss.detach()))
 
 
 __all__ = ["LOSS_SCHEMA", "RPLossBreakdown", "RPLossError", "ppo_loss"]
