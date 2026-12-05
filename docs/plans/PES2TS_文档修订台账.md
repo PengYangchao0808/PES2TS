@@ -1,5 +1,13 @@
 # PES2TS 文档修订台账（协同性）
 
+## 2026-12-05 增量登记：V7.0 Day-2 最终报告 — 过夜 Pilot No-Go 与五项 owner 裁决项
+
+- **新增** [PES2TS V7.0 Day-2 24H Pilot 实证报告](../reports/PES2TS_V7.0_Day2_24H_Pilot实证报告_20261205.md)（**Evidence-ReadOnly**，由 `outputs/v7/day2/tools/make_report.py` 从 JSON 证据生成；原件 `outputs/v7/day2/V7_DAY2_24H_PILOT_REPORT.md`）：commit 链 `f0f6a09`→`2449fae`；LOC 30,052→**29,764**（红线 30,200 未触碰）；四项治理 + 704 passed ×3。
+- **Phase 3 接线（c13b07b / f283049 / 2449fae）**：`model.policy_init` / `critic_init` 仅加载 actor / critic 权重；`ppo.actor_lr = 0` 为 Stage A 预热（actor 逐位冻结，梯度仍测）；BC 锚点（初始 actor 深拷贝，`coef_bc`）；第二 KL 护栏 `max_joint_kl`（超限步跳过并计数）；按 episode 槽位播种的配对评估；`PES2TS_RP_OUTPUTS_ROOT`（WSL 本地盘）；smoke 件移至 `training/rp_smoke.py`。顺带修复 `RPTransitionRecordV1.to_payload` 中 `physics_detail` 不可达的死代码。
+- **真实运行（本地 ORCA 6.1.1，W=4）**：Stage 0 Frozen-BC 128 基线——`causal_progress_last` 0.391 [0.335, 0.448]，`PHYSICAL_ABORT` 46.1%（GEOMETRY_FAIL 43 / CONSTRAINT_FAIL 9 / 软熔断溢出 7），6.7 s/episode；Stage A Critic Warmup 200 ep——actor 逐位冻结，critic 在 batch 内拟合但不泛化，**explained_variance 末 5 轮 +0.0007（门限 0.10）→ 门禁 A 未通过**（回报方差 83.9% 来自「是否物理失败」）；同时宿主 commit 余量 5.36–6.62 GiB 触发 `HOST_COMMIT` 熔断（跑前空闲 10.2 GiB，桌面应用占 ~60 GiB）。按红线停机：**Stage B 与 Phase 4 未启动**，无残留进程、scratch 清空，证据归档。
+- **owner 裁决项**：① `MAXITER_SOFT` 残余梯度限值对 LooseOpt·MaxIter 25 过严（失败帧中位 RMS 0.0037，2× 限值可通过 62%）；② CONVERGED 帧 ε=1e-4 Å 数值级越界即硬失败（旧失败 16/36）；③ `w_perp=0.10` 占奖励绝对量 67%，−10 仍在左尾留套利；④ critic 预热规模不足；⑤ 宿主 commit 余量 / WSL 页缓存归还。
+- **登记**：`docs/README.md` 证据表新增本报告行。
+
 ## 2026-12-05 增量登记：V7.0 Day-2 Phase 2 — 防投机 Reward v2、MAXITER_SOFT 熔断与数据锁档
 
 - **Reward schema v2**（[合同 v1.2 §9.1](../contracts/PES2TS_RP_RL_Contract_v1.md)）：移除独立 cosine 方向奖励（`w_direction=0` 构造时拒绝非零）；`r_t = 10·Δp_signed − 0.10·‖dq_perp‖²/l_ref² − 0.05·min(d_path²/d_ref²,4) − r_phys − 0.02`，终局 `PHYSICAL_ABORT` 加 `−10`。`Δp` 取**有符号**局部窗口锚点增量（后退为负），教师记录新增可选 `d_path/reward_perp/reward_path`，过渡记录新增可选 `physics_detail`。

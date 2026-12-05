@@ -79,6 +79,7 @@
 | `docs/reports/PES2TS_代码情况报告_v2_20261123.md` | **当前代码情况报告 v2（Active-Reference，重组后口径）**：五区账本（1,685 文件/1,027 `.py`/452,175 行）、四层契约实现度、健康度（lint/长函数/未接线/测试分层/门禁）、R1–R6 复审、owner 决策与工程待办、调整指南（改什么→动哪里→跑什么）、复现附录；取代 v1 |
 | `docs/reports/PES2TS_代码探查报告_v1_20261123.md` | 代码清点与归档依据 v1（历史：重组前 991 文件/443,792 行清点、40 个疑似遗留模块分类、R1–R6 审计、四类归档建议）；现行口径见 v2 |
 | [PES2TS V7.0 24H 执行报告](reports/PES2TS_V7.0_24H执行报告_20261203.md) | **Evidence-ReadOnly**：V7.0 RP-RL 24h 冲刺（Wave 0–PR07、L0–L7、744 条真实 ORCA 轨迹）的 commit/LOC 台账、门禁输出、四份核心报告指标（W\*=1；Oracle 99% CONVERGED 未否决；V7-A→V7-B 方向分 +0.074 显著；runner 路径 actor 零更新缺陷）、Day 2 预算与 Go/No-Go |
+| [PES2TS V7.0 Day-2 24H Pilot 实证报告](reports/PES2TS_V7.0_Day2_24H_Pilot实证报告_20261205.md) | **Evidence-ReadOnly**：Day 2（2026-12-05）——LOC 30,052→29,764；P0「actor 零更新」根因 = `minibatch_size=1` × 按 minibatch 归一化优势（更正前报告推测）+ AdamW 默认 weight decay 掩盖停滞；Reward schema v2 与冻结尺度（`l_ref` 0.1535 Å / `d_ref` 0.4772 Å / `c_ref` 6.0）+ 2,671 教师子集锁档；六条虚拟轨迹排序全符合；旧失败 68 步真实重放（14/36 救助）；Stage 0 Frozen-BC 128 基线（进度 0.391，abort 46.1%）；Stage A 预热 200 ep **门禁 A 未通过**（explained_variance ≈ +0.0007）+ 宿主 commit 熔断 → **过夜 Pilot No-Go**，五项 owner 裁决项 |
 | `docs/reports/PES2TS_代码分区重构执行记录_v1_20261123.md` | **五功能区重构执行记录（Evidence-ReadOnly）**：提交 `ccd31f2` 的 575 重命名/0 删除、迁移计数、四个合同与五道硬门、门禁实跑；§12 清场与冷存（2026-11-24） |
 
 ## 三板块清场（2026-11-24，提交 `45797cc`）
