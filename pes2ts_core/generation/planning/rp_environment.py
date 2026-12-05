@@ -46,12 +46,56 @@ from pes2ts_core.contracts.rp_relax import (
     validate_relax_evidence_v1,
 )
 
-ENVIRONMENT_VERSION: Final[str] = "rp_environment_v1"
+ENVIRONMENT_VERSION: Final[str] = "rp_environment_v2"
 USABLE_STATUSES: Final[frozenset[str]] = frozenset({"CONVERGED", "MAXITER_SOFT"})
 HARD_STATUSES: Final[frozenset[str]] = frozenset({"CONSTRAINT_FAIL", "GEOMETRY_FAIL"})
 COST_MISSING_TIMEOUT: Final[str] = "censored_timeout: cpu cost unavailable"
 COST_MISSING_ENGINEERING: Final[str] = "engineering abort: cpu cost unavailable"
 CONSTRAINT_ISSUE: Final[str] = "frozen active atoms moved"
+#: MAXITER_SOFT acceptance (owner ruling 2026-12-05).  A run that exhausted
+#: ``MaxIter`` is accepted as a *soft* frame only when it is finite, SCF-converged,
+#: the frozen atoms drifted at most ``MAXITER_SOFT_DRIFT_A`` (Å, raw frame), the
+#: free atoms are relaxed to the residual-gradient limits below (Eh/bohr) and no
+#: pair of atoms collides.  Otherwise the step is a hard ``PHYSICAL_ABORT``.
+MAXITER_SOFT_DRIFT_A: Final[float] = 0.020
+MAXITER_SOFT_FREE_GRAD_RMS: Final[float] = 0.002
+MAXITER_SOFT_FREE_GRAD_MAX: Final[float] = 0.008
+SEVERE_COLLISION_A: Final[float] = 0.5
+
+
+def min_interatomic_distance(xyz: np.ndarray) -> float:
+    """Smallest pairwise distance (Å); ``inf`` for fewer than two atoms."""
+    d = np.asarray(xyz, dtype=np.float64)[:, None, :] - np.asarray(xyz, dtype=np.float64)[None, :, :]
+    dist = np.linalg.norm(d, axis=-1)
+    iu = np.triu_indices(len(dist), k=1)
+    return float("inf") if iu[0].size == 0 else float(dist[iu].min())
+
+
+def maxiter_soft_defect(evidence: dict[str, Any], request: dict[str, Any]) -> str | None:
+    """Why a real ``MAXITER_SOFT`` frame is NOT soft-acceptable (``None`` when it is)."""
+    if evidence.get("kind") != "real":      # fake evidence carries no meaningful residual gradient
+        return None
+    xyz, proposed, active = evidence.get("xyz"), request["source"]["xyz"], list(request["active_atoms"])  # type: ignore[index]
+    if xyz is None or not np.all(np.isfinite(np.asarray(xyz, dtype=np.float64))):
+        return "frame is missing or non-finite"
+    drift = raw_constraint_violation(xyz, proposed, active)
+    if drift > MAXITER_SOFT_DRIFT_A:
+        return f"frozen atom drift {drift:.4f} A > {MAXITER_SOFT_DRIFT_A} (MAXITER exit path)"
+    grad = evidence.get("gradient")
+    if grad is None:
+        return "gradient is missing on a MAXITER frame"
+    g = np.asarray(grad, dtype=np.float64)
+    free = np.ones(g.shape[0], dtype=bool)
+    free[np.asarray(active, dtype=int)] = False
+    g_free = g[free]
+    rms = float(np.sqrt((g_free ** 2).mean())) if g_free.size else 0.0
+    peak = float(np.abs(g_free).max()) if g_free.size else 0.0
+    if not np.isfinite(rms) or rms > MAXITER_SOFT_FREE_GRAD_RMS or peak > MAXITER_SOFT_FREE_GRAD_MAX:
+        return f"free-atom residual gradient rms {rms:.5f} / max {peak:.5f} Eh/bohr above the soft limits"
+    gap = min_interatomic_distance(xyz)
+    if gap < SEVERE_COLLISION_A:
+        return f"severe atomic collision {gap:.3f} A < {SEVERE_COLLISION_A}"
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -160,12 +204,23 @@ def _run_attempt(state: RPPhysicalStateV1, action: RPActionV1, config: RPPhysics
     if sha != outcome.evidence_sha256:
         issues.append("evidence_sha256 does not bind the evidence payload")
     status = str(evidence.get("status"))
+    if status == "MAXITER_SOFT" and issues and all(CONSTRAINT_ISSUE in i for i in issues):
+        # MAXITER exit path: the strict epsilon is relaxed to the soft drift limit.
+        drift = raw_constraint_violation(evidence["xyz"], request["source"]["xyz"],  # type: ignore[index]
+                                         list(request["active_atoms"]))  # type: ignore[index]
+        if np.isfinite(drift) and drift <= MAXITER_SOFT_DRIFT_A:
+            issues = []
     if issues:
         status = "CONSTRAINT_FAIL" if all(CONSTRAINT_ISSUE in i for i in issues) else "PARSER_FAIL"
     error: dict[str, str] | None = None
+    if status in USABLE_STATUSES and status == "MAXITER_SOFT":
+        defect = maxiter_soft_defect(evidence, request)
+        if defect is not None:
+            status = "CONSTRAINT_FAIL" if "drift" in defect else "GEOMETRY_FAIL"
+            error = {"stage": "environment", "code": status, "detail": defect, "source": "rp_environment"}
     if status not in USABLE_STATUSES:
         raw_err = evidence.get("error")
-        error = dict(raw_err) if isinstance(raw_err, dict) else _engineering_error(status, "; ".join(issues))
+        error = error or (dict(raw_err) if isinstance(raw_err, dict) else _engineering_error(status, "; ".join(issues)))
     raw_xyz = None if evidence.get("xyz") is None else np.asarray(evidence["xyz"], dtype=np.float64)  # type: ignore[arg-type]
     cpu_val = evidence.get("cpu_seconds")
     cpu = float(cpu_val) if isinstance(cpu_val, (int, float)) and np.isfinite(cpu_val) else None
@@ -238,6 +293,7 @@ def _build_record(state: RPPhysicalStateV1, action: RPActionV1, config: RPPhysic
         wall_seconds=float(sum(a.wall_seconds for a in attempts)),
         terminated=terminated, truncated=truncated, termination_reason=reason,
         censored_reason=censored, cost_missing_reason=cost_missing,
+        physics_detail=None if last is None or last.error is None else str(last.error.get("detail"))[:300],
     ), cost_source)
 
 
@@ -303,9 +359,15 @@ def __getattr__(name: str) -> Any:
 __all__ = [
     "ENVIRONMENT_VERSION",
     "HARD_STATUSES",
+    "MAXITER_SOFT_DRIFT_A",
+    "MAXITER_SOFT_FREE_GRAD_MAX",
+    "MAXITER_SOFT_FREE_GRAD_RMS",
+    "SEVERE_COLLISION_A",
     "USABLE_STATUSES",
     "effective_displacement",
     "kabsch_align",
+    "maxiter_soft_defect",
+    "min_interatomic_distance",
     "physical_step",
     "raw_constraint_violation",
     "relax_step",

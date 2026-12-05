@@ -3,6 +3,9 @@ curve metrics and the frozen ``teacher_at_step`` / ``score_trajectory`` signatur
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -22,6 +25,7 @@ from pes2ts_core.evaluation.curve_metrics import (
     score_trajectory,
     spectator_error,
     teacher_at_step,
+    terminal_reward,
 )
 from pes2ts_core.evaluation.global_alignment import GlobalAlignmentConfig, align_trajectory
 from pes2ts_core.evaluation.irc_curve import (
@@ -280,7 +284,7 @@ def test_future_frame_perturbation_invariance_is_bit_identical():
                                 alignment=CAUSAL).to_payload()
         assert rec_a == rec_b, t
         assert rec_a["terminal_reward"] is None and rec_a["global_aligned_progress"] is None
-        assert rec_a["teacher_version"] == "rp_teacher_v1"
+        assert rec_a["teacher_version"] == "rp_teacher_v2"
         assert rec_a["alignment_version"] == "causal_align_v1"
     # the causal anchors / step rewards of the first t frames never depend on later frames
     full_a = {"xyz": np.concatenate([prefix, rng.normal(scale=50.0, size=(5, 4, 3))]), "active_mask": MASK3}
@@ -336,12 +340,12 @@ def test_metrics_hand_calc_on_straight_curve():
                                                               [0, 0, 0]]), abs=1e-6)
     assert rec.flow_error == pytest.approx((0.02 - 0.01) ** 2 / (3 * 0.08 ** 2), abs=1e-6)
     assert rec.spectator_error == pytest.approx(0.03 ** 2 / (1 * 0.08 ** 2), abs=1e-6)
-    assert rec.reward_direction == pytest.approx(min(0.02, 0.08) / 0.5, abs=1e-6)
+    assert rec.reward_direction == pytest.approx(min(0.02, 0.08) / 0.08, abs=1e-6)   # monitor (l_max normalised)
     assert rec.reward_progress == pytest.approx(0.02, abs=1e-6)   # jump-limited anchor
-    assert rec.reward_cost == pytest.approx(1.0) and rec.reward_failure == 0.0
+    assert rec.reward_cost == pytest.approx(1.0 / 6.0) and rec.reward_failure == 0.0
+    assert rec.reward_perp == pytest.approx(0.0, abs=1e-9) and rec.d_path == pytest.approx(0.0, abs=1e-6)
     cfg = RPTeacherConfig()
-    assert rec.reward_total == pytest.approx(cfg.w_direction * 0.04 + cfg.w_progress * 0.02
-                                             - cfg.w_cost * 1.0, abs=1e-6)
+    assert rec.reward_total == pytest.approx(cfg.w_progress * 0.02 - cfg.c_step, abs=1e-5)   # on-path step
     assert rec.reference_arc_length == pytest.approx(curve.arc_length)
     assert rec.causal_progress == pytest.approx(0.02, abs=1e-6)
     assert rec.reference_access_log_ref is None
@@ -354,10 +358,10 @@ def test_metrics_hand_calc_on_straight_curve():
     assert score["coverage"] == pytest.approx(0.04, abs=0.01)
     assert score["backtracking_distance"] == pytest.approx(0.0, abs=1e-9)
     cov = score["coverage"]
-    assert score["reward_terminal"] == pytest.approx(cov - 0.5 * 0.01 ** 2 / (3 * 0.08 ** 2), abs=1e-6)
-    assert score["reward_total"] == pytest.approx(rec.reward_total, abs=1e-9)
+    assert score["terminal_score_monitor"] == pytest.approx(cov - 0.5 * 0.01 ** 2 / (3 * 0.08 ** 2), abs=1e-6)
+    assert score["reward_step_sum"] == pytest.approx(rec.reward_total, abs=1e-9)
     assert score["global_aligned_progress"] == pytest.approx([0.0, cov])
-    assert score["config"]["w_direction"] == 1.0 and score["config"]["w_failure"] == 2.0
+    assert score["config"]["w_direction"] == 0.0 and score["config"]["w_progress"] == 10.0
 
 
 def test_s_dir_is_length_weighted():
@@ -392,7 +396,7 @@ def test_zero_denominators_and_degenerate_inputs():
     assert rec.direction_score == rec.flow_error == rec.reward_total == 0.0
     assert rec.causal_progress == pytest.approx(0.5, abs=1e-6)
     score = score_trajectory(one, _bundle(curve), alignment=GLOBAL)
-    assert score["n_steps"] == 0 and score["flow_error"] == 0.0 and score["reward_total"] == 0.0
+    assert score["n_steps"] == 0 and score["flow_error"] == 0.0 and score["reward_step_sum"] == 0.0
     assert score["coverage"] == pytest.approx(0.5, abs=0.01)
     # duplicate frames (zero displacement): direction 0, flow = ||a*||^2 / (K d0^2)
     dup = {"xyz": np.repeat(curve.interpolate(0.5)[None], 3, axis=0), "active_mask": MASK3}
@@ -416,13 +420,17 @@ def test_cost_and_failure_terms_from_trajectory_metadata():
     traj = {"xyz": np.stack([curve.frames[0], curve.frames[1], curve.frames[2]]),
             "active_mask": MASK3, "step_cost": [1.0, 3.0], "step_status": ["CONVERGED", "SCF_FAIL"]}
     rec = teacher_at_step(_bundle(curve), traj, alignment=CAUSAL)
-    assert rec.reward_cost == pytest.approx(3.0) and rec.reward_failure == pytest.approx(1.0)
-    assert rec.reward_total == pytest.approx(RPTeacherConfig().w_direction * rec.reward_direction
-                                             + RPTeacherConfig().w_progress * rec.reward_progress
-                                             - 0.2 * 3.0 - 2.0 * 1.0)
+    # hard failures never carry the per-step soft penalty (the rollout adds the terminal abort term)
+    assert rec.reward_cost == pytest.approx(3.0 / 6.0) and rec.reward_failure == pytest.approx(0.0)
+    cfg = RPTeacherConfig()
+    assert rec.reward_total == pytest.approx(cfg.w_progress * rec.reward_progress - cfg.c_step
+                                             - cfg.w_perp * rec.reward_perp - cfg.w_path * rec.reward_path, abs=1e-9)
     traj_soft = {**traj, "step_status": ["MAXITER_SOFT", "MAXITER_SOFT"]}
     rec_soft = teacher_at_step(_bundle(curve), traj_soft, alignment=CAUSAL)
     assert rec_soft.reward_failure == pytest.approx(0.1)
+    assert rec_soft.reward_total == pytest.approx(rec.reward_total - 0.1, abs=1e-9)
+    assert terminal_reward("PHYSICAL_ABORT") == pytest.approx(-RPTeacherConfig().physical_abort_penalty)
+    assert terminal_reward("BUDGET_STOP") == 0.0 and terminal_reward(None) == 0.0
 
 
 def test_score_is_rigid_invariant_and_identity_is_checked():
@@ -436,7 +444,7 @@ def test_score_is_rigid_invariant_and_identity_is_checked():
                  + rng.normal(scale=2.0, size=3)}
         other = score_trajectory(moved, _bundle(curve), alignment=GLOBAL)
         for key in ("direction_score", "flow_error", "spectator_error", "coverage",
-                    "backtracking_distance", "reward_terminal", "reward_total"):
+                    "backtracking_distance", "terminal_score_monitor", "reward_step_sum"):
             assert other[key] == pytest.approx(base[key], abs=1e-8), (seed, key)
     wrong = {**traj, "atomic_numbers": (6, 6, 1, 8)}
     with pytest.raises(CausalAlignmentError) as exc:
@@ -451,8 +459,14 @@ def test_frozen_signatures_and_reward_defaults():
     assert_frozen_signature(teacher_at_step, "teacher_at_step")
     assert_frozen_signature(score_trajectory, "score_trajectory")
     cfg = RPTeacherConfig()
-    assert (cfg.w_direction, cfg.w_progress, cfg.w_cost, cfg.w_failure) == (1.0, 1.0, 0.2, 2.0)
+    assert (cfg.w_direction, cfg.w_progress, cfg.w_perp, cfg.w_path, cfg.path_cap) == (0.0, 10.0, 0.10, 0.05, 4.0)
     assert (cfg.w_terminal_coverage, cfg.w_terminal_flow, cfg.w_backtrack) == (1.0, 0.5, 0.5)
-    assert (cfg.kappa, cfg.hs, cfg.d0, cfg.action_cap, cfg.fail_soft, cfg.fail_hard) == (
-        0.5, 0.02, 0.08, 0.20, 0.1, 1.0)
+    assert (cfg.kappa, cfg.hs, cfg.d0, cfg.action_cap, cfg.maxiter_soft_penalty, cfg.c_step) == (
+        0.5, 0.02, 0.08, 0.20, 0.1, 0.02)
+    # frozen scales must equal the registry file derived from the train-split Frozen-BC transfers
+    scales = json.loads((Path(__file__).resolve().parents[2] / "config" / "registry"
+                         / "rp_reward_scales_v1.json").read_text(encoding="utf-8"))
+    assert {k: getattr(cfg, k) for k in scales["frozen"]} == scales["frozen"]
+    with pytest.raises(ValueError):
+        RPTeacherConfig(w_direction=1.0)   # the independent direction reward cannot be re-enabled
     assert (CAUSAL.window, CAUSAL.jump, CAUSAL.backtrack) == (0.05, 0.02, 0.02)

@@ -201,7 +201,7 @@ def test_single_sample_minibatch_keeps_the_advantage_signal():
     single = batch.minibatch(batch.minibatch_order(0, 1)[0])
     assert single.n_valid == 1 and single.advantage_statistics() == (mean, std)   # inherited, not re-computed
     before = _snapshot(model, trainable=True)
-    opt = torch.optim.SGD(model.parameter_groups(cfg.ppo.actor_lr, cfg.ppo.critic_lr), lr=1e-3)
+    opt = torch.optim.AdamW(model.parameter_groups(cfg.ppo.actor_lr, cfg.ppo.critic_lr), weight_decay=0.0)
     norms = []
     plan = PPOUpdatePlan(model, batch, cfg.ppo)
     for step in plan:

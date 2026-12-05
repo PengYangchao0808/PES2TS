@@ -111,6 +111,22 @@ def build_evidence(parsed: ParsedOrcaRun, request: Mapping[str, Any], *, wall_se
     }
     if raw is not None:
         evidence["launch"] = launch_summary(raw)
+    # Explicit ORCA state fields (owner ruling 2026-12-05): convergence is never
+    # inferred from the exit banner alone.
+    frozen_drift = None
+    if parsed.xyz is not None:
+        frozen_drift = float(np.max(np.abs(parsed.xyz[list(request["active_atoms"])]  # type: ignore[index]
+                                               - np.asarray(request["source"]["xyz"], dtype=np.float64)[  # type: ignore[index]
+                                                   list(request["active_atoms"])])))  # type: ignore[index]
+    evidence.update({
+        "process_exit_ok": bool(parsed.process_exit_ok),
+        "electronic_converged": bool(parsed.scf_converged),
+        "geometry_converged": bool(parsed.opt_converged),
+        "maxiter_reached": bool(parsed.maxiter_reached),
+        "constraint_satisfied": None if frozen_drift is None
+        else bool(frozen_drift < float(request["limits"]["constraint_epsilon_a"])),  # type: ignore[index]
+        "frozen_drift_a": None if frozen_drift is None or not np.isfinite(frozen_drift) else frozen_drift,
+    })
     return evidence
 
 

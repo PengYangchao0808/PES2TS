@@ -5,7 +5,7 @@
 > **取代关系**：不取代 MoveProcessContract v1；新增 Endpoint→候选提交的 RP-RL episode 合同
 > **上游依赖**：[开发宪法](../PES2TS_开发宪法_v1.md)、[ADR-0037](../design/decisions/ADR-0037-V7.0-RP-RL物理闭环与首批5K实验.md)、[MoveProcessContract v1](PES2TS_MoveProcessContract_v1.md)
 > **下游消费者**：`RelaxBackend` 实现（`LocalOrcaRelaxBackend` 本地 ORCA 6.1.1 现行；ACP `OrcaConstrainedOpt` 后续）、离线 IRC Teacher、rollout/record、PPO trainer、独立 Benchmark
-> **当前版本**：v1.1 @ 2026-12-03（owner 裁决：正式证据改由 `RelaxBackend` 实现产出，新增 §3.5 `RelaxBackend` 协议）
+> **当前版本**：v1.2 @ 2026-12-05（owner 裁决 Day-2：§9 Reward schema v2、ORCA 状态字段与 `MAXITER_SOFT` 准入/二级熔断、步数预算修复、数据锁档、真实标定与重放证据；v1.1 @ 2026-12-03：正式证据改由 `RelaxBackend` 实现产出，新增 §3.5 `RelaxBackend` 协议）
 
 ## 1. 适用范围与不变量
 
@@ -236,3 +236,40 @@ verified_target_ts, cost_complete, artifact_sha256
 4. Actor 视图注入任何参考未来量即失败；Critic 注入未来轨迹亦失败。
 5. 每个终态、重试、截断、缺失成本和 invalid parser 都有可复算 fixture。
 6. `confirm` 请求在数据读取前拒绝；所有真值教师访问经 `pes2ts_data/truth_bridge.py` 审计。
+
+## 9. Day-2 修订（v1.2，owner 裁决 2026-12-05）
+
+> 仅追加，不改写 §1–§8 的冻结语义；实现落点：`pes2ts_core/evaluation/curve_metrics.py`（`step_reward` / `terminal_reward`）、`pes2ts_core/generation/planning/rp_environment.py`（`rp_environment_v2`）、`pes2ts_v5/configs/rl.py`（`RPRewardConfig` v2）。
+
+### 9.1 Reward schema v2（防投机）
+
+`r_t = w_p·(p_{t+1} − p_t) − w_perp·(‖dq_perp‖² / l_ref²) − w_d·min(d_path² / d_ref², 4.0) − r_phys − c_step`，终局另加 `terminal_reward`：
+
+- `p_{t+1} − p_t`：**有符号**局部窗口锚点增量（后退为负；禁用历史最大值，禁用无窗口全局最近邻）。
+- `dq_perp`：活性核步位移中正交于该步教师向量 `v*` 的分量（`v*` 自带回到路径的横向分量）。
+- `d_path`：新锚点处与参考路径的对齐 RMSD；`r_phys`：`MAXITER_SOFT` 步为 `maxiter_soft_penalty`，否则 0。
+- 独立 cosine 方向奖励**移除**（`w_direction = 0`，构造时拒绝非零值）；`direction_score` / `reward_direction` 仅为监控量。
+- 终局：`PHYSICAL_ABORT`（含软熔断溢出）加 `−physical_abort_penalty`；`success_bonus` 仅在存在明确验证 TS 判据时启用，V7.0 无（=0）。截断/删失不加终局项。
+- 冻结权重：`w_p = 10.0`、`w_perp = 0.10`、`w_d = 0.05`、`c_step = 0.02`、`maxiter_soft_penalty = 0.10`、`physical_abort_penalty = 10.0`（owner 允许的 −5/−8/−10 中取最大，依据 §9.5 真实标定）。
+- 冻结尺度（`config/registry/rp_reward_scales_v1.json`，来源：train split 上 320 条 Frozen-BC 真实转移、7,174 个 `CONVERGED` 步；`normalize_reward_online = false`）：`l_max = 0.08 Å`（owner）、`l_ref = 0.1535408972020069 Å`（P50 活性核有效步长）、`d_ref = 0.47718275492367995 Å`（P50 路径距离）、`c_ref = 6.0`（P50 每步梯度调用）。内核测试断言配置默认值与该文件逐项相等。
+
+### 9.2 ORCA 状态字段与 `MAXITER_SOFT` 准入
+
+- 证据新增显式字段：`process_exit_ok`（退出码 0 **且** 正常结束横幅）、`electronic_converged`、`geometry_converged`、`maxiter_reached`、`constraint_satisfied`（原始帧冻结原子漂移 < ε）、`frozen_drift_a`。收敛判定不得仅凭 `ORCA TERMINATED NORMALLY`。
+- `MaxIter` 退出帧仅当同时满足：能量/坐标/梯度有限、SCF 收敛、冻结原子最大漂移 `≤ 0.020 Å`、自由原子残余 RMS 梯度 `≤ 0.002 Eh/bohr` 且最大分量 `≤ 0.008 Eh/bohr`、无严重原子碰撞（最小原子间距 `< 0.5 Å` 为碰撞）时，记为 `MAXITER_SOFT` 并以 `−0.10` 继续推进；漂移超限 → `CONSTRAINT_FAIL`，其余不满足 → `GEOMETRY_FAIL`，均 `PHYSICAL_ABORT`。`CONVERGED` 帧仍按严格 ε 判约束。
+- 轻量二级熔断：单条轨迹内连续 `≥ 2` 个或累计 `≥ 5` 个 `MAXITER_SOFT` 步立即 `PHYSICAL_ABORT`（计入终局惩罚）。
+- 过渡记录新增可选 `physics_detail`（硬失败的 typed 细节）；episode 记录 `candidate_frames.maxiter_soft_steps`。
+
+### 9.3 修复：episode 步数预算
+
+`collect_episode` 原把**剩余**预算步数当作上限，48 步预算实际在 24 步即 `BUDGET_STOP`；Day-2 修正为 `steps_used >= rollout.max_steps`（CPU/墙钟/梯度调用耗尽仍为删失 `censored_budget`）。
+
+### 9.4 数据锁档
+
+训练集锁定为 `config/registry/rp_teacher_train_subset_v1.json`（2,671 个具备完整教师的反应，全部属 `interaction_train`，与 `confirm` 零交集；内部分割 seed 17：PPO 训练 2,543 / 配对评估 128）。文件 sha256 进入 `RPRunConfig.teacher_subset_sha256`（配置哈希）与 run manifest；运行中遇到缺教师的反应抛 `TEACHER_MISSING`，严禁静默 0 奖励。
+
+### 9.5 真实标定与重放证据（只读）
+
+- 六条虚拟轨迹（`outputs/v7/day2/virtual_trajectories_v2.json`）：Oracle +5.44 > 半步 +2.24 > 碎步 −0.95 ≈ 往返 −0.96；错误分支 −16.98；路径上 3 Å 跳跃 +0.07 < 六个诚实步 +0.88；路径外跳跃 −38.2；提前 `PHYSICAL_ABORT` −8.87 < 同状态正常推进 +5.44 与原地不动 +0.37。
+- 真实 BC 标定（`outputs/v7/day2/reward_calibration_bc320.json`）：`dq_perp` 项占奖励绝对量 67%（BC 参考策略步方向与 `v*` 近正交，方向分 0.017），单步奖励 P50 = −0.09，episode 回报中位 −4.27；BC 回报劣于 −5/−8/−10 的 episode 占 51%/36%/29%——**`physical_abort_penalty` 即使取 −10 也不能在左尾主导提前终止**，已按授权取最大值并在报告中标注为 owner 复议项（建议降 `w_perp` 或对 perp 项设上限）。
+- 旧失败步真实重放（68 步，ORCA 6.1.1 GFN2-xTB，`outputs/v7/day2/replay/maxiter_soft_replay.json`）：旧 `CONSTRAINT_FAIL` 36 步 → 14 `MAXITER_SOFT`（救助 39%）、6 `GEOMETRY_FAIL`、16 仍硬失败；旧 `MAXITER_SOFT` 24 步 → 20 保持、4 因残余梯度超限转 `GEOMETRY_FAIL`；`CONVERGED` 对照 8/8 不变；无 NaN，接受帧最小原子间距 0.60 Å。仍硬失败的 16 步均为 **几何已收敛但冻结原子漂移 1.25e-4–1.7e-3 Å（刚超 ε = 1e-4）**，不在 `MAXITER` 路径上，按本节规则保持硬失败——列为 owner 复议项（是否对 `CONVERGED` 帧统一采用 0.020 Å 漂移容差）。

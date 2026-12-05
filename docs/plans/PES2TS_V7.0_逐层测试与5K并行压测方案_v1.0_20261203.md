@@ -5,7 +5,7 @@
 > **取代关系**：落实并细化 ADR-0037 的 Gate 0–4；不替代既有全仓测试与物理验证合同
 > **上游依赖**：[RP-RL 冻结研究方案](PES2TS_V7.0_RP-RL_冻结研究方案_v1.0_20261203.md)、[代码开发计划](PES2TS_V7.0_代码开发与并行实施计划_v1.0_20261203.md)、[RP-RL Contract v1](../contracts/PES2TS_RP_RL_Contract_v1.md)、[WSL 内存治理](../infra/PES2TS_WSL稳定运行与内存治理方案_v1_20261122.md)
 > **下游消费者**：四个开发 Agent、本地 ORCA 执行器测试方、独立 Benchmark、训练执行者、科学验收者
-> **当前版本**：v1.2 @ 2026-12-05（Day-2 P0：§7.2 增补优势归一化口径与 L4 差分门禁；resume 等价口径为数值容差等价；v1.1 @ 2026-12-03：L6 改为本地 ORCA smoke，新增 §0.1 熔断规则与 §8.3 微并发压测）
+> **当前版本**：v1.3 @ 2026-12-05（Day-2 Phase 2：§7.2 增补 Reward schema v2 与 `MAXITER_SOFT` 熔断测试；Day-2 P0：§7.2 优势归一化口径与 L4 差分门禁；resume 等价口径为数值容差等价；v1.1 @ 2026-12-03：L6 改为本地 ORCA smoke，新增 §0.1 熔断规则与 §8.3 微并发压测）
 
 ## 0. 验收原则与本轮事实
 
@@ -172,6 +172,7 @@ python -m pytest -q tests/v5
 - 单样本 PPO ratio/clip/value/KL/Flow 与手算一致；anchor KL 方向固定为 `anchor || current`。
 - 变长 padding 不影响 ratio、GAE、loss 和 minibatch 数量。
 - **优势归一化口径（Day-2 P0 修订，2026-12-05）**：advantage 的均值/标准差在**整个 rollout batch** 上计算一次并由全部 minibatch 继承；禁止按 minibatch 归一化——`minibatch_size=1` 时中心化优势恒为 0，策略梯度恒为 0，即 V7.0 PPO "actor 零更新" 的根因（optimizer 的 weight decay 仍在改变 `policy_version`，掩盖了停滞）。L4 差分门禁（`tests/v5/test_rp_l4_closed_loop.py`）：非退化 buffer（fake teacher、混合原子数、单样本 minibatch）上断言 `actor_grad_norm>0`、`actor_param_delta>0`、`approx_kl>0`、`ratio_std>0`、冻结参数与 buffer 变化严格为 0、runner 路径与直接调用路径更新后参数在数值容差内一致。
+- **Reward schema v2（Day-2，合同 §9）**：`tests/kernel/test_rp_reward_v2.py` 以真实 `step_teacher`/`step_reward` 给六条虚拟轨迹打分（Oracle 最高正分、半步较低正分、碎步净进度≈0 且为负、往返无套利、错误分支受罚且跳跃刷不到分、提前 `PHYSICAL_ABORT` 严格劣于同状态正常推进）并单测 `MAXITER_SOFT` 准入判据（漂移/残余梯度/碰撞）与冻结尺度；`tests/v5/test_rp_reward_v2_loop.py` 在真实 `collect_episode` 回路上验证终局惩罚只加一次、连续 2 / 累计 5 软步熔断。真实重放证据：`outputs/v7/day2/replay/maxiter_soft_replay.json`（68 步，ORCA 6.1.1）。
 - 整轮收集时旧策略冻结：`old_log_prob/value/advantage` 在采集时落盘并 detach，4 个 epoch 内不用新权重重新计算；更新后 batch 标记 consumed。
 - `PPO epochs=4` 只增加 learner 样本呈现，不增加环境 QC。
 - 越界拒绝、SCF 减半重试、Classic/专家 fallback 都不是“新 on-policy 动作”：它们要么作为同一宏转移的环境内部 attempt 保留原 raw log-prob，要么不进入 PPO 样本。

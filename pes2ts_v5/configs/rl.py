@@ -1,12 +1,10 @@
 """V7.0 RP-RL experiment configuration (strict dataclasses; unknown fields rejected).
 
 Every config is a frozen ``slots`` dataclass.  ``from_payload`` refuses unknown
-keys with a typed :class:`RPConfigError` (never a silent ignore), ``to_payload``
-is JSON-safe and ``config_hash`` is the canonical sha256 of the payload.  The
-rollout invariants of the RP-RL contract are enforced here, not at use time:
-``gamma`` must be exactly 1.0 (episodic, no discount), ``B >= 1``, ``W >= 1``,
-the active mask is fixed for the whole episode, a budget is mandatory and the
-residual cap ``u_max`` must be declared explicitly.
+keys with a typed :class:`RPConfigError`, ``to_payload`` is JSON-safe and
+``config_hash`` is the canonical sha256 of the payload.  The rollout invariants
+of the RP-RL contract are enforced here: ``gamma`` exactly 1.0, ``B >= 1``,
+``W >= 1``, a fixed active mask, a mandatory budget and an explicit ``u_max``.
 """
 
 from __future__ import annotations
@@ -17,12 +15,16 @@ from typing import Any, Final, Mapping, get_type_hints
 from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_core.contracts.rp_actions import ACTION_STD_A, MAX_COMPONENT_A, MAX_STEPS
 from pes2ts_core.contracts.rp_relax import RPPhysicsConfigV1
+from pes2ts_core.evaluation.causal_alignment import CausalAlignmentConfig
+from pes2ts_core.evaluation.curve_metrics import RPTeacherConfig
 from pes2ts_core.utils.hashing import JSONValue, sha256_bytes, stable_json_dumps
 
 CONFIG_SCHEMA_VERSION: Final[str] = "pes2ts_rp_rl_config_v1"
 BACKEND_KINDS: Final[tuple[str, ...]] = ("fake", "local_orca")
 QC_SCHEMAS: Final[tuple[str, ...]] = ("eg11", "eg11_es")
 CANDIDATE_RULES: Final[tuple[str, ...]] = ("highest_energy", "best_process", "low_gradient_near_peak")
+TEACHER_SUBSET_FILE: Final[str] = "config/registry/rp_teacher_train_subset_v1.json"   # Day-2 training lock
+TEACHER_SUBSET_SHA256: Final[str] = "70581bf99a92a21f9ea6edf013a4d2be862adc4647b33a70cfdb2c77564cb17a"
 
 class RPConfigError(TypedContractError, ValueError):
     """Typed rejection of an invalid RP-RL configuration document."""
@@ -160,26 +162,40 @@ class RPPPOConfig(_Config):
         _require(self.actor_lr > 0.0 and self.critic_lr > 0.0, "PPO_LR", "learning rates must be > 0")
         _require(self.max_kl > 0.0 and self.flow_d0 > 0.0, "PPO_SCALE", "max_kl and flow_d0 must be > 0")
 
+
 @dataclass(frozen=True, slots=True)
 class RPRewardConfig(_Config):
-    """Reward weights / stopping thresholds; ``spec_sha256`` binds every record.
+    """Anti-hacking reward schema v2 (Day-2, 2026-12-05); ``spec_sha256`` binds every record.
 
-    ``c_ref`` / ``l_max`` / ``h_s`` / ``window`` / ``kappa`` / ``d0`` are the
-    frozen teacher/reward knobs of the V7 YAML ``reward`` block.
+    Mirrors the core ``RPTeacherConfig`` through ``to_teacher_config`` plus the
+    rollout-side breakers (see ``pes2ts_core.evaluation.curve_metrics`` for the
+    formula; scales are frozen in ``config/registry/rp_reward_scales_v1.json``).
     """
 
-    direction_weight: float = 1.0
-    progress_weight: float = 1.0
-    cost_weight: float = 0.01
-    failure_penalty: float = -1.0
+    spec: str = "rp_reward_spec_v2"
+    progress_weight: float = 10.0          # w_p   signed local-window progress
+    perp_weight: float = 0.10              # w_perp
+    path_weight: float = 0.05              # w_d
+    path_cap: float = 4.0
+    step_cost: float = 0.02                # c_step
+    maxiter_soft_penalty: float = 0.10     # r_phys on a MAXITER_SOFT step
+    physical_abort_penalty: float = 10.0   # terminal (subtracted on PHYSICAL_ABORT; Day-2 max tightening)
+    success_bonus: float = 0.0             # no verified-TS criterion in V7.0
+    direction_weight: float = 0.0          # independent cosine reward removed (monitor only)
+    max_consecutive_soft: int = 2          # light second-level breaker -> PHYSICAL_ABORT
+    max_total_soft: int = 5
     stagnation_threshold: float = 0.005
     stagnation_patience: int = 3
     candidate_rule: str = "highest_energy"
-    c_ref: float = 0.08
-    l_max: float = 1.0
-    h_s: float = 0.05
-    window: int = 1
-    kappa: float = 1.0
+    c_ref: float = 6.0                     # gradient calls per step (P50)
+    l_max: float = 0.08                    # Å (owner ruling)
+    l_ref: float = 0.1535408972020069      # Å, P50 active-atom effective step length
+    d_ref: float = 0.47718275492367995     # Å, P50 aligned path distance
+    h_s: float = 0.02                      # teacher look-ahead
+    window: float = 0.05                   # causal anchor search window
+    jump: float = 0.02                     # max anchor advance per step
+    backtrack: float = 0.02                # max signed anchor retreat per step
+    kappa: float = 0.5
     d0: float = 0.08
     u_max: float | None = None  # YAML mirror; canonical home is RPActorConfig.u_max
 
@@ -188,9 +204,25 @@ class RPRewardConfig(_Config):
                  f"candidate_rule must be one of {CANDIDATE_RULES}")
         _require(self.stagnation_patience >= 1 and self.stagnation_threshold >= 0.0,
                  "REWARD_STAGNATION", "stagnation_patience >= 1 and threshold >= 0")
-        _require(self.d0 > 0.0 and self.window >= 1, "REWARD_SCALE", "d0 > 0 and window >= 1")
+        _require(self.d0 > 0.0 and 0.0 < self.jump <= self.window + 1e-12, "REWARD_SCALE",
+                 "d0 > 0 and 0 < jump <= window")
         _require(self.u_max is None or 0.0 < self.u_max <= MAX_COMPONENT_A, "ACTOR_U_MAX",
                  f"reward.u_max must be in (0, {MAX_COMPONENT_A}]")
+        _require(self.direction_weight == 0.0, "REWARD_DIRECTION_REMOVED", "independent direction reward removed")
+        _require(min(self.c_ref, self.l_max, self.l_ref, self.d_ref) > 0.0 and self.max_consecutive_soft >= 1
+                 and self.max_total_soft >= 1, "REWARD_SCALE", "scales > 0 and soft breakers >= 1")
+
+    def to_teacher_config(self) -> RPTeacherConfig:
+        """Project onto the core reward/teacher config (single source of the formula)."""
+        return RPTeacherConfig(
+            spec=self.spec.replace("rp_reward", "rp_teacher"), w_progress=self.progress_weight,
+            w_perp=self.perp_weight, w_path=self.path_weight, path_cap=self.path_cap, c_step=self.step_cost,
+            maxiter_soft_penalty=self.maxiter_soft_penalty, physical_abort_penalty=self.physical_abort_penalty,
+            success_bonus=self.success_bonus, w_direction=self.direction_weight, l_max=self.l_max, l_ref=self.l_ref,
+            d_ref=self.d_ref, c_ref=self.c_ref, kappa=self.kappa, hs=self.h_s, d0=self.d0)
+
+    def alignment_config(self) -> CausalAlignmentConfig:
+        return CausalAlignmentConfig(window=self.window, jump=self.jump, backtrack=self.backtrack)
 
     @property
     def spec_sha256(self) -> str:
@@ -279,6 +311,8 @@ class RPRunConfig(_Config):
     backend_kind: str = "fake"
     seed: int = 17
     outputs_root: str = "outputs/v7/runs"
+    #: Day-2 training lock (sha256 of ``TEACHER_SUBSET_FILE``); part of the config hash.
+    teacher_subset_sha256: str | None = None
 
     def __post_init__(self) -> None:
         _require(bool(self.run_id.strip()), "RUN_ID", "run_id is required")
@@ -309,6 +343,7 @@ class RPRunConfig(_Config):
 
 __all__ = [
     "BACKEND_KINDS", "CONFIG_SCHEMA_VERSION", "CANDIDATE_RULES", "QC_SCHEMAS",
+    "TEACHER_SUBSET_FILE", "TEACHER_SUBSET_SHA256",
     "RPActorConfig", "RPBudgetSpec", "RPCriticConfig", "RPConfigError",
     "RPPhysicsConfig", "RPPPOConfig", "RPReferenceConfig", "RPResourceConfig",
     "RPRewardConfig", "RPRolloutConfig", "RPRunConfig",

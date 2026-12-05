@@ -7,12 +7,12 @@ Two argv-only launchers (never ``shell=True``) behind one small abstraction:
   killed with ``os.killpg(pgid, SIGKILL)``.
 * :class:`WslLauncher` (Windows host): ``Popen(["wsl", "-d", "Ubuntu", "--",
   "bash", "-c", <script>])``; the script ``cd``s into a private scratch dir in
-  the WSL filesystem (``/tmp/pes2ts_rp/<request>/``), starts ORCA under
+  the WSL filesystem (``<scratch root>/<request>/``, tmpfs), starts ORCA under
   ``setsid`` (``job.pgid`` holds the process-group id) and writes ``job.exit``.
   On timeout the group is killed with ``wsl -d Ubuntu -- kill -KILL -- -<pgid>``
   and ``pgrep -g <pgid>`` verifies that nothing is left over.
 
-Hard rules for both: ``OMP/MKL/OPENBLAS/ORCA_NUM_THREADS=1``; one thread;
+Hard rules for both: ``OMP/MKL/OPENBLAS/NUMEXPR/ORCA_NUM_THREADS=1``; one thread;
 per-step private scratch dir (never ``/mnt/e``); results are fetched, parsed
 and the scratch dir deleted immediately.  CPU time comes from
 ``/usr/bin/time -f "%U %S"`` (user+sys) when available, else ``None``.
@@ -43,8 +43,12 @@ from pes2ts_core.integration.local_orca.request_builder import (
 
 ORCA_PATH: Final[str] = "/opt/orca_6_1_1/orca"
 WSL_DISTRO: Final[str] = "Ubuntu"
-WSL_SCRATCH_ROOT: Final[str] = "/tmp/pes2ts_rp"
-NATIVE_SCRATCH_ROOT: Final[str] = "/tmp/pes2ts_rp"
+#: Per-step tmpfs scratch (owner ruling 2026-12-05: ``/dev/shm/pes2ts_v7_scratch``); the
+#: environment may override the root (``PES2TS_ORCA_SCRATCH_ROOT``).  Each request
+#: gets a private sub-directory that is deleted right after its results are fetched.
+SCRATCH_ROOT: Final[str] = "/dev/shm/pes2ts_v7_scratch"
+WSL_SCRATCH_ROOT: Final[str] = os.environ.get("PES2TS_ORCA_SCRATCH_ROOT", SCRATCH_ROOT)
+NATIVE_SCRATCH_ROOT: Final[str] = os.environ.get("PES2TS_ORCA_SCRATCH_ROOT", SCRATCH_ROOT)
 TIME_BIN: Final[str] = "/usr/bin/time"
 
 #: Inner script run under ``setsid``; ``{time}``, ``{orca}``, ``{job}`` substituted.
@@ -60,7 +64,7 @@ _INNER: Final[str] = (
 #: (process-group-leader case), so the scratch dir is never removed under a
 #: running job.
 _OUTER: Final[str] = (
-    "set -u; export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ORCA_NUM_THREADS=1; "
+    "set -u; export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 "    "ORCA_NUM_THREADS=1; "
     "cd {dir} || exit 97; "
     "setsid -w bash -c '{inner}'"
 )
@@ -282,6 +286,7 @@ __all__ = [
     "NATIVE_SCRATCH_ROOT",
     "ORCA_PATH",
     "RESULT_FILES",
+    "SCRATCH_ROOT",
     "THREAD_ENV",
     "WSL_DISTRO",
     "WSL_SCRATCH_ROOT",

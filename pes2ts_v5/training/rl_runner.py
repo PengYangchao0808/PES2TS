@@ -133,7 +133,7 @@ def run_rp_train(config, *, model: RPActorCritic, backend: RelaxBackend, states0
                  flow_episodes: list[RPEpisode] | None = None,
                  iterations: int | None = None, collector: Collector | None = None,
                  step_metrics: Callable[[], dict[str, float] | None] | None = None,
-                 abort_on_actor_stall: int = 0) -> dict[str, Any]:
+                 abort_on_actor_stall: int = 0, manifest_extra: dict[str, Any] | None = None) -> dict[str, Any]:
     """PPO loop over ``iterations``; returns a run summary (exact-resume safe).
 
     First-class update monitors are written to ``history[i]["update"]``:
@@ -151,7 +151,7 @@ def run_rp_train(config, *, model: RPActorCritic, backend: RelaxBackend, states0
                           "reward_sha256": config.reward.spec_sha256, "backend_kind": config.backend_kind,
                           "backend": getattr(backend, "name", type(backend).__name__),
                           "workers_W": int(config.rollout.orca_workers), "batch_B": bsz,
-                          "capability": model.capability_map()})
+                          "capability": model.capability_map(), **dict(manifest_extra or {})})
     if resume_from is not None:
         extra = model.load_checkpoint(resume_from)
         state = RPRunState(int(extra["iteration"]), list(extra["consumed_batch_ids"]))

@@ -10,6 +10,7 @@ the PPO batch size ``B`` is independent.
 
 from __future__ import annotations
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
@@ -20,14 +21,15 @@ import torch
 from pes2ts_core.contracts.rp_actions import ACTION_STD_A, RPPhysicalStateV1
 from pes2ts_core.contracts.rp_records import RPTeacherRecordV1, canonical_sha256
 from pes2ts_core.evaluation.causal_alignment import CausalAlignmentConfig
-from pes2ts_core.evaluation.curve_metrics import RPTeacherConfig, teacher_at_step
+from pes2ts_core.evaluation.curve_metrics import RPTeacherConfig, step_teacher
 from pes2ts_core.evaluation.global_alignment import GlobalAlignmentConfig
 from pes2ts_core.evaluation.irc_curve import IRCCurveBundle, rigid_transform
 from pes2ts_core.generation.planning.rp_fake_backend import FakeRelaxBackend
 from pes2ts_core.generation.planning.rp_shield import shield_action
 from pes2ts_core.integration.local_orca import LocalOrcaRelaxBackend
+from pes2ts_core.utils.hashing import sha256_file
 from pes2ts_data.readers.rp_teacher import RPTeacherReader
-from pes2ts_v5.configs.rl import RPRunConfig
+from pes2ts_v5.configs.rl import TEACHER_SUBSET_FILE, TEACHER_SUBSET_SHA256, RPRunConfig
 from pes2ts_v5.configs.schema import ExperimentConfig
 from pes2ts_v5.data.forward_view_build import IntentRecord
 from pes2ts_v5.data.rp_rollout import FakeTeacher, collect_episode
@@ -66,7 +68,8 @@ def rp_run_config(exp: ExperimentConfig, *, outputs_root: str = "outputs/v7/runs
     if "u_max" in payload.get("reward", {}):  # YAML mirror -> canonical actor cap
         payload.setdefault("actor", {})["u_max"] = float(payload["reward"]["u_max"])
     return RPRunConfig.from_payload(payload, run_id=exp.experiment_id, reference=reference,
-                                   backend_kind=backend, seed=exp.seed, outputs_root=outputs_root)
+                                   backend_kind=backend, seed=exp.seed, outputs_root=outputs_root,
+                                   teacher_subset_sha256=TEACHER_SUBSET_SHA256)
 
 
 def _grad_norm(module) -> float:
@@ -147,31 +150,37 @@ class FakeInputsBackend(FakeRelaxBackend):
 
 class RPTeacher:
     """Bundles B's causal teacher: per reaction the IRC branch whose endpoint is the
-    reactant, traversed in reverse (s = 0 at the start), from the frozen bundle dir."""
+    reactant, traversed in reverse (s = 0 at the start), from the frozen bundle dir.
 
-    def __init__(self, bundle_root: str | Path, *, config: RPTeacherConfig | None = None,
+    Reward schema v2 comes from the run config (``reward.to_teacher_config()``).
+    Day-2 lock: a reaction without a bundle is a hard ``TEACHER_MISSING`` error --
+    never a silent zero reward.
+    """
+
+    def __init__(self, bundle_root: str | Path, *, reward=None, config: RPTeacherConfig | None = None,
                  alignment: CausalAlignmentConfig | None = None):
         self.root = Path(bundle_root)
-        self.config = config or RPTeacherConfig()
-        self.alignment = alignment or CausalAlignmentConfig()
+        self.config = config or (reward.to_teacher_config() if reward is not None else RPTeacherConfig())
+        self.alignment = alignment or (reward.alignment_config() if reward is not None else CausalAlignmentConfig())
         self.global_alignment = GlobalAlignmentConfig()
         self._reader = RPTeacherReader(self.root)
         self._cache: dict[str, Any] = {}
+        self._by_reaction: dict[str, list[str]] = {}
+        for ref in self._ids():
+            self._by_reaction.setdefault(ref.split("::")[0], []).append(ref)
 
     def _ids(self) -> tuple:
         ids = self._reader.reference_ids
         return ids() if callable(ids) else tuple(ids)
 
     def has(self, reaction_id: str) -> bool:
-        return any(r.startswith(reaction_id + "::") for r in self._ids())
+        return reaction_id in self._by_reaction
 
     def bundle(self, state: RPPhysicalStateV1):
         rid = state.reaction_id
         if rid not in self._cache:
             best = None
-            for ref in self._ids():
-                if not ref.startswith(rid + "::"):
-                    continue
+            for ref in self._by_reaction.get(rid, ()):
                 loaded = self._reader.load(ref)
                 end = loaded.curve.frames[-1]
                 rot, tr = rigid_transform(end, state.xyz)
@@ -187,12 +196,26 @@ class RPTeacher:
     def __call__(self, transitions, state: RPPhysicalStateV1) -> RPTeacherRecordV1 | None:
         ref = self.bundle(state)
         if ref is None:
-            return None
+            raise RPDispatchError("TEACHER_MISSING",
+                                  f"{state.reaction_id} has no IRC bundle (Day-2 lock: never a silent 0 reward)")
         prefix = {"xyz": [t.xyz_before for t in transitions] + [state.xyz],
                   "active_mask": state.mask, "atomic_numbers": state.atomic_numbers,
                   "step_cost": [float(t.n_gradient_eval or 0) for t in transitions],
                   "step_status": [t.step_status for t in transitions]}
-        return teacher_at_step(ref, prefix, alignment=self.alignment)
+        return step_teacher(ref, prefix, alignment=self.alignment, config=self.config)
+
+
+def teacher_subset(part: str = "train") -> tuple[list[str], dict[str, Any]]:
+    """Frozen teacher-complete subset (``config/registry/rp_teacher_train_subset_v1.json``).
+
+    ``part="train"`` -> the 2,543 PPO reactions, ``"validation"`` -> the 128
+    held-out reactions used by every paired / periodic evaluation.
+    """
+    path = Path(TEACHER_SUBSET_FILE)
+    if sha256_file(path) != TEACHER_SUBSET_SHA256:
+        raise RPDispatchError("TEACHER_SUBSET_TAMPERED", f"{path} does not match the frozen sha256")
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    return list(doc["partition"][f"{part}_reaction_ids"]), doc
 
 
 class CohortFakeTeacher:
@@ -216,8 +239,14 @@ def build_backend(config: RPRunConfig, launcher=None, *, evidence_dir=None):
     return FakeInputsBackend(name="fake_inputs", residual=0.05)
 
 
-def _prepare(exp: ExperimentConfig, *, role: str = "interaction_train", inputs_dir=None):
-    """Project config + load cohort inputs for ``role`` (no truth access here)."""
+def _prepare(exp: ExperimentConfig, *, role: str = "interaction_train", inputs_dir=None,
+             part: str = "train"):
+    """Project config + load the locked cohort inputs for ``part`` of the teacher subset.
+
+    Real runs are locked to the frozen teacher-complete subset (train part for PPO,
+    validation part for evaluation); a locked reaction without a bundle is a hard
+    error.  No truth access happens here (the teacher bundles are read lazily).
+    """
     config = rp_run_config(exp)
     manifest = Path(inputs_dir or INPUTS_MANIFEST)
     states, intents = [], {}
@@ -228,17 +257,22 @@ def _prepare(exp: ExperimentConfig, *, role: str = "interaction_train", inputs_d
             from pes2ts_data.ingest.rp_inputs import load_rp_inputs
 
         states, intents = load_rp_inputs(manifest.parent, roles=(role,))
+    if config.backend_kind != "fake":
+        if not Path(TEACHER_DIR).is_dir():
+            raise RPDispatchError("TEACHER_DIR_MISSING", f"real runs need the frozen bundles at {TEACHER_DIR}")
+        locked, _ = teacher_subset(part)
+        teacher = RPTeacher(TEACHER_DIR, reward=config.reward)
+        wanted = set(locked)
+        missing = sorted(s.reaction_id for s in states if s.reaction_id in wanted and not teacher.has(s.reaction_id))
+        if missing:
+            raise RPDispatchError("TEACHER_MISSING", f"{len(missing)} locked reactions lack a bundle, e.g. {missing[:3]}")
+        states = [s for s in states if s.reaction_id in wanted]
     if not states:
         if config.backend_kind != "fake":
             raise RPDispatchError("INPUTS_MISSING", f"real runs need non-empty inputs at {manifest}")
         states, intents = _smoke_inputs()  # engineering runs before the cohort inputs exist
     if len(states) < int(config.rollout.episodes_per_batch):
         raise RPDispatchError("INPUTS_TOO_FEW", f"{len(states)} states < B")
-    if config.backend_kind != "fake" and Path(TEACHER_DIR).is_dir():
-        teacher = RPTeacher(TEACHER_DIR)  # real runs need an IRC teacher for every reaction
-        states = [s for s in states if teacher.has(s.reaction_id)]
-        if len(states) < int(config.rollout.episodes_per_batch):
-            raise RPDispatchError("TEACHER_TOO_FEW", f"{len(states)} states with teacher bundles < B")
     return config, states, intents
 
 
@@ -249,23 +283,37 @@ def run_rp_train_cmd(exp: ExperimentConfig, *, resume=None, out_dir=None, device
     trainer = RPTrainer(model, config, exp=exp, out_dir=run_root)
     # The fake engineering loop needs a reward signal too: without a teacher every
     # advantage is zero and the actor can never move (V7.0 P0, 2026-12-05).
-    teacher = RPTeacher(TEACHER_DIR) if config.backend_kind != "fake" else CohortFakeTeacher()
+    teacher = RPTeacher(TEACHER_DIR, reward=config.reward) if config.backend_kind != "fake" else CohortFakeTeacher()
     return run_rp_train(config, model=model, backend=build_backend(config, evidence_dir=run_root / "evidence"),
                         states0=states, intents=intents, backward_step=trainer.backward_step, teacher=teacher,
                         optimizer_state=trainer.optimizer.state_dict,
                         load_optimizer_state=trainer.optimizer.load_state_dict, resume_from=resume,
                         checkpoint_dir=run_root / "checkpoints", step_metrics=trainer.step_metrics,
-                        collector=make_collector(config.rollout.orca_workers))
+                        collector=make_collector(config.rollout.orca_workers),
+                        manifest_extra=run_manifest_extra(config, "train", len(states)))
+
+
+def run_manifest_extra(config: RPRunConfig, part: str, n_states: int) -> dict[str, Any]:
+    """Day-2 locks written into every run manifest (subset + frozen reward scales)."""
+    _, subset = teacher_subset(part)
+    reward = config.reward.to_payload()
+    return {"teacher_subset_file": TEACHER_SUBSET_FILE, "teacher_subset_sha256": TEACHER_SUBSET_SHA256,
+            "teacher_subset_part": part, "teacher_subset_n_reactions": n_states,
+            "teacher_subset_source_sha256": subset["bundle_manifest_sha256"],
+            "reward_scales_file": "config/registry/rp_reward_scales_v1.json",
+            "reward_scales": {k: reward[k] for k in ("l_max", "l_ref", "d_ref", "c_ref", "physical_abort_penalty",
+                                                      "max_consecutive_soft", "max_total_soft")},
+            "normalize_reward_online": False}
 
 
 def run_rp_eval_cmd(exp: ExperimentConfig, *, out_dir=None) -> dict:
-    config, states, intents = _prepare(exp, role="checkpoint_select")
+    config, states, intents = _prepare(exp, part="validation")
     model = build_model(config)
     ckpts = Path(out_dir or config.outputs_root) / config.run_id / "checkpoints"
     latest = sorted(ckpts.glob("iter*.pt")) if ckpts.is_dir() else []
     if latest:
         model.load_checkpoint(latest[-1])
-    teacher = RPTeacher(TEACHER_DIR) if config.backend_kind != "fake" else None
+    teacher = RPTeacher(TEACHER_DIR, reward=config.reward) if config.backend_kind != "fake" else CohortFakeTeacher()
     return run_rp_eval(config, model=model, backend=build_backend(config), states0=states,
                        intents=intents, teacher=teacher)
 

@@ -158,6 +158,9 @@ class ParsedOrcaRun:
     frame_max_dev_a: float | None
     error: dict[str, str] | None = None
     diagnostics: dict[str, Any] = field(default_factory=dict)
+    #: Explicit ORCA state fields (never inferred from "TERMINATED NORMALLY" alone).
+    process_exit_ok: bool = False       # exit code 0 AND the normal-termination banner
+    maxiter_reached: bool = False       # the optimizer stopped on MaxIter, not on convergence
 
 
 def parse_orca_output(out: str, *, engrad: str | None = None, xyz: str | None = None,
@@ -279,7 +282,9 @@ def parse_orca_output(out: str, *, engrad: str | None = None, xyz: str | None = 
     return ParsedOrcaRun(status, coords, labels, energy, gradient, opt_converged, scf_converged,
                          n_energy, n_grad, n_iter, orca_wall, cpu_proxy, charges, wbo, same_frame, dev,
                          error, {"opt_unconverged_marker": unconverged_marker, "exit_code": exit_code,
-                                 "frame_source": frame_source, "engrad_coords_stale": engrad_coords_stale})
+                                 "frame_source": frame_source, "engrad_coords_stale": engrad_coords_stale},
+                         process_exit_ok=(exit_code in (None, 0) and _NORMAL in out),
+                         maxiter_reached=bool(unconverged_marker and not opt_converged))
 
 
 __all__ = [

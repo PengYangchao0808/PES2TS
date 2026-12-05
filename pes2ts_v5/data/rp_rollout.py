@@ -38,6 +38,16 @@ from pes2ts_core.contracts.rp_records import (
     RPTransitionRecordV1,
 )
 from pes2ts_core.contracts.rp_relax import RelaxBackend, RPPhysicsConfigV1
+from pes2ts_core.evaluation.causal_alignment import CausalAlignmentConfig
+from pes2ts_core.evaluation.curve_metrics import (
+    STEP_SOFT,
+    TEACHER_CONFIG,
+    TERM_NAMES,
+    flow_error,
+    spectator_error,
+    step_reward,
+    terminal_reward,
+)
 from pes2ts_core.generation.planning.rp_env_wrapper import (
     decrement_budget,
     exhausted_budget,
@@ -129,6 +139,7 @@ def collect_episode(model: RPActorCritic, state0: RPPhysicalStateV1, backend: Re
     process_pred: torch.Tensor | None = None
     parent_sha: str | None = None
     stagnant, e_calls, g_calls, cpu_s, wall_s, rejected = 0, 0, 0, 0.0, 0.0, 0
+    soft_streak, soft_total = 0, 0
     with torch.no_grad():
         while True:
             view = build_actor_view(state=state, intent=intent, process_pred=process_pred,
@@ -141,6 +152,8 @@ def collect_episode(model: RPActorCritic, state0: RPPhysicalStateV1, backend: Re
             record = physical_step(state, action, backend=backend, config=physics,
                                    parent_record_sha256=parent_sha, episode_start_energy=e_ref)
             status = record.step_status
+            soft_streak = soft_streak + 1 if status == STEP_SOFT else (0 if status in USABLE_STATUSES else soft_streak)
+            soft_total += int(status == STEP_SOFT)
             if record.energy_absolute is not None:
                 e_ref = record.energy_absolute if e_ref is None else e_ref
                 record = replace(record, energy_relative=float(record.energy_absolute) - e_ref)
@@ -165,17 +178,23 @@ def collect_episode(model: RPActorCritic, state0: RPPhysicalStateV1, backend: Re
             reason, truncated, censored = record.termination_reason, record.truncated, record.censored_reason
             steps_used = state.step_id + 1 - state0.step_id
             if reason is None and budget is not None:
-                if steps_used >= min(rollout.max_steps, budget.steps):
-                    reason = "BUDGET_STOP"
+                if steps_used >= int(rollout.max_steps):        # NOT the *remaining* budget: that halved the
+                    reason = "BUDGET_STOP"                       # episode (48 -> 24 steps) before Day-2 (P2 fix)
                 elif remaining is None:                       # CPU / wall / gradient budget exhausted
                     reason, truncated, censored = "BUDGET_STOP", True, "censored_budget"
             if reason is None and stagnant >= config.reward.stagnation_patience:
                 reason = "STAGNATION_STOP"
+            if reason is None and (soft_streak >= config.reward.max_consecutive_soft
+                                   or soft_total >= config.reward.max_total_soft):
+                reason = "PHYSICAL_ABORT"     # light second-level breaker: unconverged frames snowball
+            step_reward_value = None if teacher_record is None else float(teacher_record.reward_total)
+            if step_reward_value is not None and reason == "PHYSICAL_ABORT":
+                step_reward_value += terminal_reward(reason, config.reward.to_teacher_config())
             record = replace(record, terminated=reason is not None and not truncated, truncated=truncated,
                              termination_reason=reason, censored_reason=censored,
                              teacher_record_ref=None if teacher_record is None else teacher_record.record_sha256(),
                              reward_spec_sha256=config.reward.spec_sha256,
-                             reward_total=None if teacher_record is None else teacher_record.reward_total)
+                             reward_total=step_reward_value)
             episode.transitions.append(record)
             episode.teacher_records.append(teacher_record)
             episode.actor_views.append(view)
@@ -194,7 +213,8 @@ def collect_episode(model: RPActorCritic, state0: RPPhysicalStateV1, backend: Re
         reward_spec_sha256=config.reward.spec_sha256, termination_reason=str(reason or "BUDGET_STOP"),
         total_steps=len(episode.transitions), total_energy_calls=e_calls, total_gradient_calls=g_calls,
         total_cpu_seconds=cpu_s if complete else None, total_wall_seconds=wall_s if complete else None,
-        candidate_frames={"rejected_actions": rejected}, cost_complete=complete, censored_reason=censored)
+        candidate_frames={"rejected_actions": rejected, "maxiter_soft_steps": soft_total},
+        cost_complete=complete, censored_reason=censored)
     return episode
 
 def _assert_frozen(model: RPActorCritic, policy_version: str, trainable_sha: str) -> None:
@@ -205,37 +225,53 @@ def _assert_frozen(model: RPActorCritic, policy_version: str, trainable_sha: str
         raise RPRolloutError("PARAMS_CHANGED_DURING_EPISODE", "trainable state hash changed while collecting")
 
 class FakeTeacher:
-    """Deterministic harmonic teacher for the fake backend (tests/smoke only)."""
+    """Deterministic harmonic teacher for the fake backend (tests/smoke only).
 
-    teacher_version: Final[str] = "fake_teacher_v1"
-    alignment_version: Final[str] = "fake_align_v1"
+    Emits the SAME reward schema v2 as the real teacher (:func:`step_reward`) with
+    a straight-line "path" towards ``target_xyz`` in the active subspace; the
+    signed progress increment is the relative approach of the step, capped by the
+    anchor ``jump`` / ``backtrack`` limits exactly like the IRC alignment.
+    """
+
+    teacher_version: Final[str] = "fake_teacher_v2"
+    alignment_version: Final[str] = "fake_align_v2"
+    _ANCHOR = CausalAlignmentConfig()
 
     def __init__(self, target_xyz: np.ndarray, *, cap: float = MAX_COMPONENT_A) -> None:
         self.target = np.asarray(target_xyz, dtype=np.float64)
         self.cap = float(cap)
         self.calls = 0
 
+    def _dist(self, xyz: np.ndarray, mask: np.ndarray) -> float:
+        return float(np.linalg.norm((self.target - np.asarray(xyz, dtype=np.float64)) * mask[:, None]))
+
     def __call__(self, prefix: list[RPTransitionRecordV1], state: RPPhysicalStateV1) -> RPTeacherRecordV1:
         self.calls += 1
         mask = state.mask
         displacement = (self.target - state.xyz) * mask[:, None]
         target = np.clip(displacement, -self.cap, self.cap) * mask[:, None]
-        progress = 1.0 - float(np.linalg.norm(displacement)) / max(1e-9, float(np.linalg.norm(self.target - state.xyz)))
+        dist = self._dist(state.xyz, mask)
+        progress = 1.0 - dist / max(1e-9, float(np.linalg.norm((self.target - state.xyz) * mask[:, None])))
+        terms: dict[str, float] = dict.fromkeys(TERM_NAMES, 0.0)
+        flow = spectator = 0.0
         last = prefix[-1] if prefix else None
-        executed = None if last is None or last.action_executed is None else last.action_executed
-        if executed is None:
-            direction, flow, failure, progress_delta = 0.0, 0.0, 1.0, 0.0
-        else:
-            cos = float(np.sum(executed * target) / (np.linalg.norm(executed) * np.linalg.norm(target) + 1e-12))
-            direction, flow, failure = cos, float(np.linalg.norm(executed - target)), 0.0
-            progress_delta = float(np.linalg.norm(target) - np.linalg.norm(self.target - state.xyz - executed))
-        reward = direction + progress_delta - 0.01 - failure
+        if last is not None and last.delta_xyz_effective is not None and last.xyz_before is not None:
+            prev = self._dist(last.xyz_before, mask)
+            increment = float(np.clip((prev - dist) / max(prev, 1e-9), -self._ANCHOR.backtrack, self._ANCHOR.jump))
+            delta = np.asarray(last.delta_xyz_effective, dtype=np.float64)
+            terms = step_reward(delta=delta, active=mask, target_displacement=target, progress_increment=increment,
+                                path_distance=None, status=last.step_status, cost=last.n_gradient_eval,
+                                cfg=TEACHER_CONFIG)
+            flow = flow_error(delta, target, mask, TEACHER_CONFIG.d0)
+            spectator = spectator_error(delta, ~mask, TEACHER_CONFIG.d0)
         return RPTeacherRecordV1(
             reference_irc_id="IRC_FAKE", reference_arc_length=1.0, causal_progress=progress,
             causal_progress_signed=progress, global_aligned_progress=None, target_displacement=displacement,
-            target_active_action=target, direction_score=direction, flow_error=flow, spectator_error=0.0,
-            reward_direction=direction, reward_progress=progress_delta, reward_cost=-0.01,
-            reward_failure=-failure, reward_total=reward, terminal_reward=None, teacher_version=self.teacher_version,
-            alignment_version=self.alignment_version, reference_access_log_ref=None)
+            target_active_action=target, direction_score=terms["direction_score"], flow_error=flow,
+            spectator_error=spectator, reward_direction=terms["reward_direction"],
+            reward_progress=terms["reward_progress"], reward_cost=terms["reward_cost"],
+            reward_failure=terms["reward_failure"], reward_total=terms["reward_total"], terminal_reward=None,
+            teacher_version=self.teacher_version, alignment_version=self.alignment_version,
+            reference_access_log_ref=None, reward_perp=terms["reward_perp"], reward_path=terms["reward_path"])
 
 __all__ = ["FakeTeacher", "RPEpisode", "RPRolloutError", "collect_episode", "minimal_legality_check"]

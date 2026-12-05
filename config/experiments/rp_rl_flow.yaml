@@ -35,7 +35,11 @@ training:
     rollout: {episodes_per_batch: 16, orca_workers: 1, max_steps: 16, seed: 17, budget: {steps: 48, gradient_calls: 1200, cpu_seconds: 3600, wall_seconds: 7200}, fixed_mask: true}
     ppo: {gamma: 1.0, lam: 0.95, clip: 0.15, epochs: 1, actor_lr: 1.0e-4,
           critic_lr: 3.0e-4, coef_value: 0.5, coef_kl: 0.02, coef_flow: 0.1, max_kl: 0.05}
-    reward: {c_ref: 1.0, l_max: 1.0, h_s: 0.5, window: 8, kappa: 0.5, d0: 0.08, u_max: 0.20}
+    reward: {progress_weight: 10.0, perp_weight: 0.10, path_weight: 0.05, path_cap: 4.0, step_cost: 0.02,
+             maxiter_soft_penalty: 0.10, physical_abort_penalty: 10.0, success_bonus: 0.0, direction_weight: 0.0,
+             max_consecutive_soft: 2, max_total_soft: 5, c_ref: 6.0, l_max: 0.08, l_ref: 0.1535408972020069,
+             d_ref: 0.47718275492367995, h_s: 0.02, window: 0.05, jump: 0.02, backtrack: 0.02, kappa: 0.5,
+             d0: 0.08, u_max: 0.20}   # reward schema v2 (Day-2): scales frozen in config/registry/rp_reward_scales_v1.json
     resources: {host_commit_floor_gib: 15, vmmem_peak_gib: 20, circuit_break_commit_gib: 12, cpu_threads: 1, wall_hours: 1.0, checkpoint_every: 1, iterations: 10}
 
 # Campaign-level scale (read by the benchmark/harness; no engine semantics).

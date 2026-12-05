@@ -30,7 +30,7 @@ OPT_LEVEL_KEYWORDS: Final[dict[str, str]] = {
 }
 #: Threads are pinned to 1 by the frozen RPPhysicsConfigV1 (threads == 1).
 THREAD_ENV: Final[dict[str, str]] = {
-    "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "NUMEXPR_NUM_THREADS": "1",
     "ORCA_NUM_THREADS": "1",
 }
 #: Files fetched from the scratch dir after a run (kept outputs / parser inputs).

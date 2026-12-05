@@ -1,5 +1,17 @@
 # PES2TS 文档修订台账（协同性）
 
+## 2026-12-05 增量登记：V7.0 Day-2 Phase 2 — 防投机 Reward v2、MAXITER_SOFT 熔断与数据锁档
+
+- **Reward schema v2**（[合同 v1.2 §9.1](../contracts/PES2TS_RP_RL_Contract_v1.md)）：移除独立 cosine 方向奖励（`w_direction=0` 构造时拒绝非零）；`r_t = 10·Δp_signed − 0.10·‖dq_perp‖²/l_ref² − 0.05·min(d_path²/d_ref²,4) − r_phys − 0.02`，终局 `PHYSICAL_ABORT` 加 `−10`。`Δp` 取**有符号**局部窗口锚点增量（后退为负），教师记录新增可选 `d_path/reward_perp/reward_path`，过渡记录新增可选 `physics_detail`。
+- **冻结尺度**（`config/registry/rp_reward_scales_v1.json`，train split 上 320 条真实 Frozen-BC 转移、7,174 个 `CONVERGED` 步；`normalize_reward_online=false`）：`l_max=0.08 Å`（owner）、`l_ref=0.1535408972020069 Å`（P50 活性核步长）、`d_ref=0.47718275492367995 Å`（P50 路径距离）、`c_ref=6.0`（P50 梯度调用/步）。内核测试逐项断言配置默认值等于该文件。
+- **六条虚拟轨迹**（真实 `step_reward`，`outputs/v7/day2/virtual_trajectories_v2.json`）：Oracle +5.44 > 半步 +2.24 > 碎步 −0.95 ≈ 往返 −0.96；错误分支 −16.98；3 Å 路径跳跃 +0.07 < 六个诚实步 +0.88；路径外跳跃 −38.2；提前终止 −8.87 < 正常推进 +5.44。
+- **`physical_abort_penalty` 取 −10（授权上限）**：真实 BC 标定（`outputs/v7/day2/reward_calibration_bc320.json`）显示 `dq_perp` 项占奖励绝对量 67%（BC 参考策略步方向与教师向量近正交，方向分 0.017），BC 回报中位 −4.27、劣于 −5/−8/−10 的 episode 占 51%/36%/29%——即使 −10 也不能在左尾杜绝提前终止套利。**列为 owner 复议项**：建议下调 `w_perp` 或为 perp 项设上限；Stage B 的 `PHYSICAL_ABORT` 率门禁作为护栏。
+- **MAXITER_SOFT**（合同 §9.2）：证据新增 `process_exit_ok/electronic_converged/geometry_converged/maxiter_reached/constraint_satisfied/frozen_drift_a`；`MaxIter` 退出帧按漂移 ≤0.020 Å、自由原子 RMS ≤0.002 / 最大 ≤0.008 Eh/bohr、无碰撞判软准入（−0.10 继续）；连续 ≥2 或累计 ≥5 软步即 `PHYSICAL_ABORT`；环境版本 `rp_environment_v2`；ORCA scratch 迁至 `/dev/shm/pes2ts_v7_scratch`，线程环境变量补 `NUMEXPR_NUM_THREADS=1`。
+- **旧失败真实重放**（68 步，ORCA 6.1.1，81 s）：旧 `CONSTRAINT_FAIL` 36 步 → 14 软准入 / 6 `GEOMETRY_FAIL` / 16 仍硬失败；旧 `MAXITER_SOFT` 24 步 → 20 保持 / 4 转硬失败；`CONVERGED` 对照 8/8；无 NaN，最小原子间距 0.60 Å。仍失败的 16 步均为**几何收敛但漂移 1.25e-4–1.7e-3 Å（刚超 ε=1e-4）**——不在 `MAXITER` 路径，按规则保持硬失败，列为 **owner 复议项**（是否对 `CONVERGED` 帧统一 0.020 Å 容差）。此前 "17% BC PHYSICAL_ABORT 源于 MAXITER 路径" 的归因需据此修正：约一半是收敛帧的数值级约束越界。
+- **数据锁档**：`config/registry/rp_teacher_train_subset_v1.json`（2,671 反应，全部 `interaction_train`，`confirm` 零交集；seed 17 内部分割：PPO 2,543 / 评估 128），sha256 `70581bf9…cb17a` 进入配置哈希与 run manifest；缺教师反应抛 `TEACHER_MISSING`。
+- **顺带修复**：`collect_episode` 用剩余预算步数作上限，48 步预算实际 24 步即 `BUDGET_STOP`（此前真实轨迹 ≈24 步/episode 的原因）；改为 `max_steps`。fake 工程链路改用 `CohortFakeTeacher`。
+- **门禁**：四项治理 + 701 passed；LOC 29,607（≤ 29,800）。文档：合同 v1.2（§9）、测试方案 v1.3（§7.2）。
+
 ## 2026-12-05 增量登记：V7.0 Day-2 Phase 1 — P0 "Actor 零更新" 根因修复与 L4 差分门禁
 
 - **根因（实证；更正 T+16h 报告的推测）**：[T+16h 报告](../reports/PES2TS_V7.0_24H执行报告_20261203.md) 把 Mini-PPO "ratio≡1、approx_kl≡0" 归为 "runner 分发路径特有缺陷（未解决）"——**该推测不成立**。对真实 mini-PPO 检查点取证：`actor.head.*` 10 轮内恒为精确 0；AdamW 状态中 actor 组的 `exp_avg`/`exp_avg_sq` 经 15,280 步全为 0（策略梯度每一步恰为 0）；`actor.fc1/norm` 仅按 (1−lr·wd)^n≈0.986 衰减——AdamW 默认 `weight_decay=1e-2` 未取 `TrainConfig.weight_decay=0.0`，这正是 `policy_version` 每轮变化、掩盖停滞的来源。触发条件：commit `d558095` 为异构分子把 `minibatch_size` 设为 1，而 `ppo_loss` 按 minibatch 归一化优势，单样本的中心化优势恒为 0。当时的 "进程内直接调用对照" 用的是默认 minibatch（8），差异来自 minibatch 粒度而非分发路径。

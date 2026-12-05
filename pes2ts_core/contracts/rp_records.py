@@ -112,6 +112,9 @@ class RPTransitionRecordV1:
     #: "local_orca" | "cache" | "fake" | "unattempted".  Cache hits cost 0 but
     #: keep the producer via ``evidence_ref``.  Never inferred from status text.
     cost_source: str | None = None
+    #: Why the physics step failed (Day-2, additive): typed detail of a hard status
+    #: such as the MAXITER_SOFT acceptance defect (drift / residual gradient / collision).
+    physics_detail: str | None = None
 
     def __post_init__(self) -> None:
         n = len(self.atomic_numbers)
@@ -195,6 +198,9 @@ class RPTransitionRecordV1:
             "cost_missing_reason": self.cost_missing_reason,
             "cost_source": self.cost_source,
         }
+        if self.physics_detail is not None:          # additive Day-2 key (absent on older records)
+            payload["physics_detail"] = self.physics_detail
+        return payload
 
     def record_sha256(self) -> str:
         return canonical_sha256(self.to_payload())
@@ -225,6 +231,11 @@ class RPTeacherRecordV1:
     alignment_version: str
     reference_access_log_ref: str | None
     schema_version: str = TEACHER_SCHEMA_VERSION
+    #: Reward schema v2 diagnostics (optional, additive): aligned path distance
+    #: at the anchor and the two penalty terms before their weights.
+    d_path: float | None = None
+    reward_perp: float | None = None
+    reward_path: float | None = None
 
     def __post_init__(self) -> None:
         _require(self.target_displacement.shape == self.target_active_action.shape,
@@ -235,9 +246,11 @@ class RPTeacherRecordV1:
             _finite_or_none(getattr(self, name), f"{name.upper()}_NONFINITE")
         _finite_or_none(self.global_aligned_progress, "GLOBAL_PROGRESS_NONFINITE")
         _finite_or_none(self.terminal_reward, "TERMINAL_REWARD_NONFINITE")
+        for name in ("d_path", "reward_perp", "reward_path"):
+            _finite_or_none(getattr(self, name), f"{name.upper()}_NONFINITE")
 
     def to_payload(self) -> dict[str, JSONValue]:
-        return {
+        payload: dict[str, JSONValue] = {
             "schema_version": self.schema_version,
             "reference_irc_id": self.reference_irc_id,
             "reference_arc_length": self.reference_arc_length,
@@ -259,6 +272,10 @@ class RPTeacherRecordV1:
             "alignment_version": self.alignment_version,
             "reference_access_log_ref": self.reference_access_log_ref,
         }
+        for name in ("d_path", "reward_perp", "reward_path"):   # additive v2 keys (absent on v1 records)
+            if getattr(self, name) is not None:
+                payload[name] = getattr(self, name)
+        return payload
 
     def record_sha256(self) -> str:
         return canonical_sha256(self.to_payload())

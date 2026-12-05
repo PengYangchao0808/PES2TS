@@ -1,0 +1,67 @@
+{
+  "schema": "pes2ts_rp_reward_scales_v1",
+  "frozen_at_commit": "0116a8953090e0ad75e8847e2ab8cb0cff70472c",
+  "provenance": {
+    "stores": [
+      "outputs/v7/runs/rp-rl-ppo-kl-10iter",
+      "outputs/v7/runs/rp-rl-ppo-probe"
+    ],
+    "policy": "frozen V6 MOVE reference, residual actor exactly 0 (V7-A-equ Frozen-BC transfers)",
+    "split": "interaction_train (rp_inputs_5k_v1)",
+    "valid_transition": "step_status == CONVERGED and relaxed frame present",
+    "alignment": {
+      "window": 0.05,
+      "jump": 0.02,
+      "backtrack": 0.02
+    },
+    "bundle_manifest_sha256": "f49eb52debbd1f53d9900fa27dd2f54b1dd9d24367fcde5e1c7a8cf090f255e4",
+    "inputs_manifest_sha256": "54ee797ee33c031b6abfee8c759d99fb2bd6ebeadb1f8d48b6591c0a1a4f8c36",
+    "n_transitions": 7640,
+    "n_valid": 7174,
+    "n_episodes": 320,
+    "n_reactions": 160,
+    "n_skipped_episodes": 0,
+    "definitions": {
+      "step_length": "L2 norm of the active-atom effective step (delta_xyz_effective)",
+      "perp_length": "L2 norm of the active-atom step component orthogonal to the teacher target v*",
+      "path_distance": "aligned RMSD to the IRC at the causal anchor (align_prefix)",
+      "l_ref": "P50 of step_length (characteristic BC step length; normalises |dq_perp|^2 / l_ref^2)",
+      "d_ref": "P50 of path_distance",
+      "c_ref": "P50 of gradient calls per step",
+      "l_max": "owner ruling 0.08 A"
+    }
+  },
+  "quantiles": {
+    "step_length_a": {
+      "p25": 0.12238927392884977,
+      "p50": 0.1535408972020069,
+      "p75": 0.19350662874107386,
+      "p95": 0.3919791187103467
+    },
+    "perp_length_a": {
+      "p25": 0.09625136907108131,
+      "p50": 0.13259434493542444,
+      "p75": 0.18140998380325601,
+      "p95": 0.3870224214023884
+    },
+    "path_distance_a": {
+      "p25": 0.3770639211716256,
+      "p50": 0.47718275492367995,
+      "p75": 0.6073645144263202,
+      "p95": 0.8065682210499351
+    },
+    "gradient_calls": {
+      "p25": 5.0,
+      "p50": 6.0,
+      "p75": 9.0,
+      "p95": 17.0
+    }
+  },
+  "frozen": {
+    "l_max": 0.08,
+    "l_ref": 0.1535408972020069,
+    "d_ref": 0.47718275492367995,
+    "c_ref": 6.0
+  },
+  "normalize_reward_online": false
+}

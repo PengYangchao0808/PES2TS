@@ -1,4 +1,4 @@
-"""Curve metrics, step teacher and trajectory scoring (V7.0 §3.4, §5).
+"""Curve metrics, step teacher and trajectory scoring (V7.0 §3.4, §5; Day-2 reward v2).
 
 Frozen Wave 0 signatures (``pes2ts_core.contracts.rp_frozen``)::
 
@@ -8,14 +8,30 @@ Frozen Wave 0 signatures (``pes2ts_core.contracts.rp_frozen``)::
 Per transition ``t -> t+1`` the effective displacement is the raw frame step
 ``R_{t+1} - R_t`` in the environment frame; the teacher vector is SO(3)
 equivariant and translation invariant, so every metric is rigid-invariant.
-First-round metrics use uniform Cartesian weights (plan §3.1); mass weighting
-lives only in the arc length.
+
+Reward schema v2 (owner ruling 2026-12-05, anti-hacking)::
+
+    r_t = w_progress * dp - w_perp * |dq_perp|^2 / l_ref^2
+          - w_path * min(d_path^2 / d_ref^2, path_cap) - r_phys - c_step
+
+* ``dp``: SIGNED local-window anchor change ``p_{t+1} - p_t`` (retreats are
+  negative; the monotone running maximum is never rewarded);
+* ``dq_perp``: part of the active-atom step orthogonal to the teacher vector
+  ``v*`` issued for the transition (``v*`` already bends back toward the path);
+* ``d_path``: aligned RMSD to the reference path at the new anchor;
+* ``r_phys``: ``maxiter_soft_penalty`` on a ``MAXITER_SOFT`` step, else 0.
+
+The independent cosine direction reward is REMOVED (``w_direction = 0``;
+``direction_score`` / ``reward_direction`` are pure monitors).  Terminal terms
+are added once by the rollout (:func:`terminal_reward`): ``-physical_abort_penalty``
+on ``PHYSICAL_ABORT``; ``success_bonus`` only with an explicit verified-TS
+criterion (none in V7.0, so 0).  Scales ``l_max`` / ``l_ref`` / ``d_ref`` /
+``c_ref`` are frozen in ``config/registry/rp_reward_scales_v1.json``.
 
 Step record semantics: ``target_*`` is the teacher issued **at the current
 frame** (input of the next action); ``direction/flow/spectator/reward_*``
 evaluate the transition that **ended** at the current frame against the
-teacher issued for it (all zero for the first frame).  Rewards follow §5.1
-with the §5.2 weights frozen in :class:`RPTeacherConfig`.
+teacher issued for it (all zero for the first frame).
 """
 
 from __future__ import annotations
@@ -56,39 +72,57 @@ __all__ = [
     "flow_error",
     "score_trajectory",
     "spectator_error",
+    "step_reward",
+    "step_teacher",
     "teacher_at_step",
+    "terminal_reward",
 ]
 
 CURVE_SCORE_SCHEMA_VERSION: Final[str] = "pes2ts_rp_curve_score_v1"
-TEACHER_VERSION: Final[str] = "rp_teacher_v1"
+TEACHER_VERSION: Final[str] = "rp_teacher_v2"
 STEP_CONVERGED: Final[str] = "CONVERGED"
 STEP_SOFT: Final[str] = "MAXITER_SOFT"
 EPS: Final[float] = 1e-12
+#: Step-record keys produced by :func:`step_reward` (+ ``step_length``).
+TERM_NAMES: Final[tuple[str, ...]] = (
+    "step_length", "direction_score", "reward_direction", "reward_progress", "reward_perp", "reward_path",
+    "reward_cost", "reward_failure", "reward_total")
 
 
 @dataclass(frozen=True, slots=True)
 class RPTeacherConfig:
-    """Reward / teacher coefficients, frozen first-round defaults (plan §5.1-§5.2)."""
+    """Anti-hacking reward schema v2 + teacher-field constants (see module docstring)."""
 
-    spec: str = "rp_teacher_spec_v1"
-    # §5.2 table (lines 197-200)
-    w_direction: float = 1.00        # w_d
-    w_progress: float = 1.00         # w_p
-    w_cost: float = 0.20             # w_c
-    w_failure: float = 2.00          # w_f
-    w_terminal_coverage: float = 1.00  # w_T
-    w_terminal_flow: float = 0.50    # w_g
-    w_backtrack: float = 0.50        # w_b
-    # §5.1 failure term (line 185) and scales
-    fail_soft: float = 0.1           # MAXITER_SOFT
-    fail_hard: float = 1.0           # HARD_FAIL
-    kappa: float = DEFAULT_KAPPA     # §3.2 (line 114)
-    hs: float = DEFAULT_H_S          # §3.2 look-ahead (line 123)
-    d0: float = 0.08                 # Å, flow normalization (line 212) / initial displacement (line 87)
-    action_cap: float = ACTION_CAP_A  # Å per component (line 88)
-    l_max: float = 0.08              # Å, direction reward length cap (PLACEHOLDER: §5.1 says
-    #                                 #  l_max comes from the Frozen-BC train rollout quantile)
-    c_ref: float = 1.0               # gradient calls per step (PLACEHOLDER: §5.1 C_ref from Frozen-BC)
+    spec: str = "rp_teacher_spec_v2"
+    w_progress: float = 10.0            # w_p
+    w_perp: float = 0.10                # w_perp
+    w_path: float = 0.05                # w_d
+    path_cap: float = 4.0
+    c_step: float = 0.02
+    maxiter_soft_penalty: float = 0.10  # r_phys on a MAXITER_SOFT step
+    physical_abort_penalty: float = 10.0  # terminal, subtracted on PHYSICAL_ABORT (Day-2 max tightening)
+    success_bonus: float = 0.0          # no verified-TS criterion in V7.0 (L10 decoupled)
+    w_direction: float = 0.0            # independent cosine reward removed (monitor only)
+    # frozen scales: config/registry/rp_reward_scales_v1.json (train-split Frozen-BC transfers)
+    l_max: float = 0.08                 # Å (owner ruling)
+    l_ref: float = 0.1535408972020069   # Å, P50 active-atom effective step length
+    d_ref: float = 0.47718275492367995  # Å, P50 aligned path distance (anchor RMSD)
+    c_ref: float = 6.0                  # gradient calls per step (P50; cost monitor normaliser)
+    # teacher field (§3.2)
+    kappa: float = DEFAULT_KAPPA
+    hs: float = DEFAULT_H_S
+    d0: float = 0.08                    # Å, flow-error normalisation
+    action_cap: float = ACTION_CAP_A    # Å per component
+    # terminal report monitors (score_trajectory; NOT part of the RL return)
+    w_terminal_coverage: float = 1.00
+    w_terminal_flow: float = 0.50
+    w_backtrack: float = 0.50
+
+    def __post_init__(self) -> None:
+        if self.w_direction != 0.0:
+            raise ValueError("reward v2: the independent direction reward must stay disabled (w_direction == 0)")
+        if min(self.l_max, self.l_ref, self.d_ref, self.c_ref) <= 0.0:
+            raise ValueError("reward v2: scales l_max/l_ref/d_ref/c_ref must be positive")
 
 
 TEACHER_CONFIG: Final[RPTeacherConfig] = RPTeacherConfig()
@@ -130,38 +164,70 @@ def _check_identity(curve: IRCCurve, traj: TrajectoryView) -> None:
         raise CausalAlignmentError("ATOM_ORDER_MISMATCH", "trajectory atomic numbers differ from the IRC")
 
 
+def step_reward(*, delta: np.ndarray, active: np.ndarray, target_displacement: np.ndarray,
+                progress_increment: float, path_distance: float | None, status: str | None,
+                cost: float | None, cfg: RPTeacherConfig) -> dict[str, float]:
+    """Five-term anti-hacking step reward v2 from raw quantities (pure function).
+
+    ``delta`` is the raw frame step ``R_{t+1} - R_t``, ``active`` the bool ``[N]``
+    active core, ``target_displacement`` the teacher vector issued for this
+    transition, ``progress_increment`` the SIGNED anchor change, ``path_distance``
+    the aligned RMSD at the new anchor, ``status`` the physics status of the step
+    and ``cost`` its gradient calls (monitor only, never weighted).
+    """
+    act = np.asarray(active, dtype=np.float64)
+    step = act[:, None] * np.asarray(delta, dtype=np.float64)
+    target = act[:, None] * np.asarray(target_displacement, dtype=np.float64)
+    norm_t = float(np.sqrt((target ** 2).sum()))
+    perp = step if norm_t <= EPS else step - float((step * target).sum()) / norm_t ** 2 * target
+    soft = cfg.maxiter_soft_penalty if status == STEP_SOFT else 0.0
+    d_path = 0.0 if path_distance is None else float(path_distance)
+    length = float(np.sqrt((step ** 2).sum()))
+    cos = cosine_weighted(delta, target_displacement, act)
+    terms: dict[str, float] = {
+        "step_length": length,
+        "direction_score": cos,
+        "reward_direction": min(length, cfg.l_max) / cfg.l_max * cos,      # monitor only
+        "reward_progress": float(progress_increment),
+        "reward_perp": float((perp ** 2).sum()) / cfg.l_ref ** 2,
+        "reward_path": min(d_path ** 2 / cfg.d_ref ** 2, cfg.path_cap),
+        "reward_cost": (1.0 if cost is None else float(cost)) / cfg.c_ref,  # monitor only
+        "reward_failure": soft,
+    }
+    terms["reward_total"] = (cfg.w_progress * terms["reward_progress"]
+                             + cfg.w_direction * terms["reward_direction"]
+                             - cfg.w_perp * terms["reward_perp"] - cfg.w_path * terms["reward_path"]
+                             - soft - cfg.c_step)
+    return terms
+
+
+def terminal_reward(termination_reason: str | None, cfg: RPTeacherConfig = TEACHER_CONFIG, *,
+                    success: bool = False) -> float:
+    """Terminal term, added once to the last transition of an episode."""
+    if termination_reason == "PHYSICAL_ABORT":
+        return -abs(float(cfg.physical_abort_penalty))
+    return float(cfg.success_bonus) if success else 0.0
+
+
 def _step_terms(curve: IRCCurve, traj: TrajectoryView, t: int, s_t: float, cfg: RPTeacherConfig,
-                prev_field: TeacherField | None,
-                progress_increment: float | None) -> tuple[TeacherField, dict[str, float]]:
+                prev_field: TeacherField | None, progress_increment: float | None,
+                path_distance: float | None) -> tuple[TeacherField, dict[str, float]]:
     """Teacher at frame ``t`` + metrics of the transition ending at ``t``."""
     field = teacher_field(curve, s_t, traj.xyz[t], traj.mask, kappa=cfg.kappa, hs=cfg.hs, cap=cfg.action_cap)
-    mask = traj.mask
-    act = mask.astype(np.float64)
-    spec = (~mask).astype(np.float64)
-    terms = dict.fromkeys(("step_length", "direction_score", "flow_error", "spectator_error",
-                           "reward_direction", "reward_progress", "reward_cost", "reward_failure",
-                           "reward_total"), 0.0)
+    act = traj.mask.astype(np.float64)
+    spec = (~traj.mask).astype(np.float64)
+    terms: dict[str, float] = dict.fromkeys((*TERM_NAMES, "flow_error", "spectator_error"), 0.0)
     if prev_field is not None:
         # v* is already expressed in the current (environment) frame (SO(3)
         # equivariant), so the raw frame step is compared to it directly.
         delta = traj.xyz[t] - traj.xyz[t - 1]
-        length = float(np.sqrt(_sq(delta, act)))
-        cos = cosine_weighted(delta, prev_field.target_displacement, act)
-        l_ref = curve.cartesian_arc_length
-        cost = 1.0 if traj.step_cost is None else float(traj.step_cost[t - 1])
-        status = STEP_CONVERGED if traj.step_status is None else traj.step_status[t - 1]
-        fail = 0.0 if status == STEP_CONVERGED else (cfg.fail_soft if status == STEP_SOFT else cfg.fail_hard)
-        terms["step_length"] = length
-        terms["direction_score"] = cos
+        terms.update(step_reward(
+            delta=delta, active=traj.mask, target_displacement=prev_field.target_displacement,
+            progress_increment=0.0 if progress_increment is None else progress_increment,
+            path_distance=path_distance, status=None if traj.step_status is None else traj.step_status[t - 1],
+            cost=None if traj.step_cost is None else float(traj.step_cost[t - 1]), cfg=cfg))
         terms["flow_error"] = flow_error(delta, prev_field.target_active_action, act, cfg.d0)
         terms["spectator_error"] = spectator_error(delta, spec, cfg.d0)
-        terms["reward_direction"] = 0.0 if l_ref <= EPS else min(length, cfg.l_max) / l_ref * cos
-        terms["reward_progress"] = 0.0 if progress_increment is None else progress_increment
-        terms["reward_cost"] = cost / cfg.c_ref
-        terms["reward_failure"] = fail
-        terms["reward_total"] = (cfg.w_direction * terms["reward_direction"]
-                                 + cfg.w_progress * terms["reward_progress"]
-                                 - cfg.w_cost * terms["reward_cost"] - cfg.w_failure * fail)
     return field, terms
 
 
@@ -187,26 +253,39 @@ def _record(bundle: IRCCurveBundle, causal, t: int, field: TeacherField, terms: 
         teacher_version=TEACHER_VERSION,
         alignment_version=alignment_version,
         reference_access_log_ref=bundle.reference_access_log_ref,
+        d_path=None if t == 0 else terms.get("d_path"),
+        reward_perp=None if t == 0 else terms["reward_perp"],
+        reward_path=None if t == 0 else terms["reward_path"],
     )
 
 
-def teacher_at_step(reference: IRCCurveBundle, trajectory_prefix: object, *,
-                    alignment: CausalAlignmentConfig) -> RPTeacherRecordV1:
-    """Teacher side-channel for the last frame of ``trajectory_prefix`` (causal)."""
-    cfg = TEACHER_CONFIG
+def step_teacher(reference: IRCCurveBundle, trajectory_prefix: object, *,
+                 alignment: CausalAlignmentConfig, config: RPTeacherConfig) -> RPTeacherRecordV1:
+    """Configurable teacher side-channel for the last frame of ``trajectory_prefix`` (causal).
+
+    The progress term is the SIGNED local-window anchor increment (retreats are
+    negative); ``d_path`` is the aligned RMSD at the new anchor.
+    """
     traj = as_trajectory(trajectory_prefix)
     _check_identity(reference.curve, traj)
     causal = align_prefix(reference.curve, traj, alignment)
     t = traj.n_steps - 1
-    prev_field = None
-    s_prev = 0.0
+    prev_field, s_prev = None, 0.0
     if t >= 1:
         prev_field = teacher_field(reference.curve, float(causal.progress_signed[t - 1]), traj.xyz[t - 1],
-                                   traj.mask, kappa=cfg.kappa, hs=cfg.hs, cap=cfg.action_cap)
-        s_prev = float(causal.progress[t - 1])
-    field, terms = _step_terms(reference.curve, traj, t, float(causal.progress_signed[t]), cfg,
-                               prev_field, None if t == 0 else float(causal.progress[t]) - s_prev)
+                                   traj.mask, kappa=config.kappa, hs=config.hs, cap=config.action_cap)
+        s_prev = float(causal.progress_signed[t - 1])
+    field, terms = _step_terms(reference.curve, traj, t, float(causal.progress_signed[t]), config, prev_field,
+                               None if t == 0 else float(causal.progress_signed[t]) - s_prev,
+                               float(causal.rmsd[t]))
+    terms["d_path"] = float(causal.rmsd[t])
     return _record(reference, causal, t, field, terms, alignment.version)
+
+
+def teacher_at_step(reference: IRCCurveBundle, trajectory_prefix: object, *,
+                    alignment: CausalAlignmentConfig) -> RPTeacherRecordV1:
+    """Teacher side-channel for the last frame of ``trajectory_prefix`` (frozen signature)."""
+    return step_teacher(reference, trajectory_prefix, alignment=alignment, config=TEACHER_CONFIG)
 
 
 def score_trajectory(trajectory: object, reference: IRCCurveBundle, *,
@@ -220,14 +299,17 @@ def score_trajectory(trajectory: object, reference: IRCCurveBundle, *,
     causal = align_prefix(curve, traj)
     field_prev = None
     rows: list[dict[str, float]] = []
+    s_prev = 0.0
     for t in range(traj.n_steps):
-        field, terms = _step_terms(curve, traj, t, float(causal.progress_signed[t]), cfg,
-                                   field_prev, None if t == 0 else float(causal.increments[t]))
+        field, terms = _step_terms(curve, traj, t, float(causal.progress_signed[t]), cfg, field_prev,
+                                   None if t == 0 else float(causal.progress_signed[t]) - s_prev,
+                                   float(causal.rmsd[t]))
+        terms["d_path"] = float(causal.rmsd[t])
         if t > 0:
             rows.append(terms)
         field_prev = field
+        s_prev = float(causal.progress_signed[t])
     n = len(rows)
-    act = traj.mask.astype(np.float64)
 
     def mean(key: str) -> float:
         return 0.0 if n == 0 else float(sum(row[key] for row in rows) / n)
@@ -252,13 +334,14 @@ def score_trajectory(trajectory: object, reference: IRCCurveBundle, *,
         "backtracking_distance": global_align.backtracking_distance,
         "global_aligned_progress": [float(v) for v in global_align.progress],
         "causal_progress": [float(v) for v in causal.progress],
+        "causal_progress_signed_last": float(causal.progress_signed[-1]),
         "path_rmsd": 0.0 if traj.n_steps == 0 else float(global_align.rmsd.mean()),
-        "reward_terminal": (cfg.w_terminal_coverage * global_align.coverage
-                            - cfg.w_terminal_flow * mean("flow_error")
-                            - cfg.w_backtrack * global_align.backtracking_distance),
-        "reward_total": float(sum(row["reward_total"] for row in rows)),
+        "terminal_score_monitor": (cfg.w_terminal_coverage * global_align.coverage
+                                   - cfg.w_terminal_flow * mean("flow_error")
+                                   - cfg.w_backtrack * global_align.backtracking_distance),
+        "reward_step_sum": float(sum(row["reward_total"] for row in rows)),
         "steps": rows,
-        "n_active": int(act.sum()),
+        "n_active": int(traj.mask.sum()),
         "config": _config_payload(cfg),
     }
 
