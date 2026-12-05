@@ -1,5 +1,13 @@
 # PES2TS 文档修订台账（协同性）
 
+## 2026-12-05 增量登记：V7.0 Day-2 Phase 1 — P0 "Actor 零更新" 根因修复与 L4 差分门禁
+
+- **根因（实证；更正 T+16h 报告的推测）**：[T+16h 报告](../reports/PES2TS_V7.0_24H执行报告_20261203.md) 把 Mini-PPO "ratio≡1、approx_kl≡0" 归为 "runner 分发路径特有缺陷（未解决）"——**该推测不成立**。对真实 mini-PPO 检查点取证：`actor.head.*` 10 轮内恒为精确 0；AdamW 状态中 actor 组的 `exp_avg`/`exp_avg_sq` 经 15,280 步全为 0（策略梯度每一步恰为 0）；`actor.fc1/norm` 仅按 (1−lr·wd)^n≈0.986 衰减——AdamW 默认 `weight_decay=1e-2` 未取 `TrainConfig.weight_decay=0.0`，这正是 `policy_version` 每轮变化、掩盖停滞的来源。触发条件：commit `d558095` 为异构分子把 `minibatch_size` 设为 1，而 `ppo_loss` 按 minibatch 归一化优势，单样本的中心化优势恒为 0。当时的 "进程内直接调用对照" 用的是默认 minibatch（8），差异来自 minibatch 粒度而非分发路径。
+- **修复**：`RPOnPolicyBatch` 记录整个 rollout batch 的优势矩（`build_batch` 计算一次，minibatch 继承），`ppo_loss` 按整 batch 归一化；`RPTrainer` 显式传 `weight_decay=配置值`；`RPActorCritic.train()` 始终保持冻结参考为 `eval()`；fake 工程链路引入 `CohortFakeTeacher`（此前 fake 训练路径无教师，优势恒为 0）。
+- **一级监控**：`history[i]["update"]` 新增 `policy_version_before/after`、`actor_param_delta`、`critic_param_delta`、`actor_grad_norm_mean/max`、`actor_zero_grad_steps`；`ppo.summary()` 新增 `ratio_std`、`explained_variance`、`advantage_std_raw`、`n_valid`；`run_rp_train(abort_on_actor_stall=N)` 在连续 N 轮 actor 未动时以 `abort_reason="ACTOR_STALL"` 收尾。
+- **L4 门禁**（`tests/v5/test_rp_l4_closed_loop.py`，8 项）：runner 全链路（`run_train`）在 P0 触发配置上 `actor_param_delta>0`；固定 buffer 上 runner 与直接路径两次 PPO 更新后参数 `allclose(1e-4, 1e-6)`；冻结参数与 buffer 逐位不变；单样本 minibatch 优势信号非零；零信号不漂移并触发熔断；非空转的 5+5 resume 数值容差等价。原 L4 用例只断言 "任一可训练参数发生变化"，被 weight decay 漂移满足，因而未能发现 P0。
+- **文档**：[测试与压测方案 v1.2](PES2TS_V7.0_逐层测试与5K并行压测方案_v1.0_20261203.md)（§7.2 优势归一化口径 + L4 差分门禁；resume 口径）；[代码开发计划 v1.2](PES2TS_V7.0_代码开发与并行实施计划_v1.0_20261203.md)（优势/恢复条目）。T+16h 报告为只读证据，其 "runner 路径缺陷未解决" 结论以本条为准。
+
 ## 2026-12-05 增量登记：V7.0 Day-2 Phase 0 代码瘦身（G6 区 LOC 30,052 → 29,370）
 
 - **范围**：仅冗余/死代码与簿记，**无行为变更**；G6 区（`pes2ts_data`+`pes2ts_v5`+`infra`）Python LOC **30,052 → 29,370**（−684；Day-2 验收门禁 0 要求 ≤ 29,500，硬红线 30,200 未动）。

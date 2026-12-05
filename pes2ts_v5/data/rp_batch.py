@@ -57,11 +57,30 @@ class RPOnPolicyBatch:
     consumed: bool = False
     order_seed: int = 0
     meta: dict[str, Any] = field(default_factory=dict)
+    #: Advantage moments over the WHOLE rollout batch, set once by ``build_batch``
+    #: and inherited by every minibatch (see ``advantage_statistics``).
+    advantage_mean: float | None = None
+    advantage_std: float | None = None
 
     # -- guards ----------------------------------------------------------------
     @property
     def n_valid(self) -> int:
         return int(self.mask.sum())
+
+    def advantage_statistics(self) -> tuple[float, float]:
+        """``(mean, std)`` used to normalise advantages: batch-wide when known.
+
+        Normalising per minibatch zeroes the signal for small minibatches (a
+        single-sample minibatch has a zero centred advantage -- the V7.0 P0
+        "actor zero-update" root cause, 2026-12-05).  A hand-built batch without
+        stored moments falls back to its own valid advantages.
+        """
+        if self.advantage_mean is None or self.advantage_std is None:
+            valid = self.advantages[self.mask]
+            if valid.numel() == 0:
+                return 0.0, 0.0
+            return float(valid.mean()), float(valid.var(unbiased=False).sqrt())
+        return float(self.advantage_mean), float(self.advantage_std)
 
     @property
     def shape(self) -> tuple[int, int, int]:
@@ -115,7 +134,8 @@ class RPOnPolicyBatch:
             episode_ids=[self.episode_ids[int(i)] for i in b.tolist()],
             views=[[self.views[int(bi)][int(ti)]] for bi, ti in coord.tolist()],
             critic_views=[[self.critic_views[int(bi)][int(ti)]] for bi, ti in coord.tolist()],
-            role=self.role, order_seed=self.order_seed, meta=dict(self.meta))
+            role=self.role, order_seed=self.order_seed, meta=dict(self.meta),
+            advantage_mean=self.advantage_mean, advantage_std=self.advantage_std)
         return sub
 
     def describe(self) -> dict[str, Any]:
@@ -176,6 +196,9 @@ def build_batch(episodes: list[RPEpisode], *, config, batch_id: str, order_seed:
                            bootstrap_values=bootstrap, bootstrap_truncated=config.bootstrap_truncated,
                            mask=mask)
     old_logp = scalar([ep.log_probs for ep in episodes])
+    adv_valid = adv[mask]
+    adv_mean = float(adv_valid.mean()) if adv_valid.numel() else 0.0
+    adv_std = float(adv_valid.var(unbiased=False).sqrt()) if adv_valid.numel() else 0.0
     return RPOnPolicyBatch(
         batch_id=batch_id, collection_policy_version=versions.pop(),
         actions=full([[t.action_sampled for t in ep.transitions] for ep in episodes]),
@@ -187,7 +210,8 @@ def build_batch(episodes: list[RPEpisode], *, config, batch_id: str, order_seed:
         flow_targets=flow_t, flow_mask=flow_m, episode_ids=[ep.episode_id for ep in episodes],
         views=[[v for v in ep.actor_views] + [None] * (t_len - ep.length) for ep in episodes],
         critic_views=[[v for v in ep.critic_views] + [None] * (t_len - ep.length) for ep in episodes],
-        role="ppo", order_seed=order_seed, meta={"reward_spec_sha256": episodes[0].reward_spec_sha256})
+        role="ppo", order_seed=order_seed, meta={"reward_spec_sha256": episodes[0].reward_spec_sha256},
+        advantage_mean=adv_mean, advantage_std=adv_std)
 
 
 __all__ = ["BATCH_SCHEMA", "RPBatchError", "RPOnPolicyBatch", "build_batch"]

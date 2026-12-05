@@ -5,7 +5,7 @@
 > **取代关系**：取代原草案的独立 `pes2ts/{models,physics,teacher,rl,benchmark}` 与新训练器目录建议；科学设计不变
 > **上游依赖**：[ADR-0037](../design/decisions/ADR-0037-V7.0-RP-RL物理闭环与首批5K实验.md)、[RP-RL 冻结研究方案](PES2TS_V7.0_RP-RL_冻结研究方案_v1.0_20261203.md)、[RP-RL Contract v1](../contracts/PES2TS_RP_RL_Contract_v1.md)、[ADR-0036](../design/decisions/ADR-0036-功能分区与单一训练引擎.md)
 > **下游消费者**：四个开发 Agent、本地 ORCA 执行器维护方、独立评测方、代码审查与 CI
-> **当前版本**：v1.1 @ 2026-12-03（owner 裁决：本地 ORCA 执行器 `LocalOrcaRelaxBackend`；ACP-RP-1/2/3 延后、不阻塞 V7.0）
+> **当前版本**：v1.2 @ 2026-12-05（Day-2 P0：§优势归一化口径、resume 数值容差等价、optimizer weight decay 取配置值；v1.1 @ 2026-12-03：owner 裁决本地 ORCA 执行器 `LocalOrcaRelaxBackend`；ACP-RP-1/2/3 延后、不阻塞 V7.0）
 
 ## 1. 实施原则与当前工作树
 
@@ -212,12 +212,12 @@ for iteration in range(100):
 1. **概率**：old/new log-prob 都对同一 raw sampled action、同一 active mask 计算；非核维不参与求和。
 2. **Shield**：保存采样与执行两套动作；越界/非有限 typed rejection 且不提交 QC，禁止 clamp；SCF 减半是另计费的后续 attempt；统计 rejection/retry rate。
 3. **KL**：锚点是 Stage 1 后冻结策略；明确是 `KL(old_anchor || current)` 还是反向，首轮固定 `anchor || current` 并在分布小样本手算。
-4. **优势**：terminated 不 bootstrap；外部 truncated 按预注册规则 V(s_T) bootstrap 或删失，不能与硬失败同写。
+4. **优势**：terminated 不 bootstrap；外部 truncated 按预注册规则 V(s_T) bootstrap 或删失，不能与硬失败同写；归一化矩在整 batch 上计算一次并由 minibatch 继承（禁止按 minibatch 归一化，见测试方案 §7.2）。
 5. **变长 batch**：按 transition mask 计算 ratio/value/flow，padding 不贡献 loss/log-prob/GAE。
 6. **损失尺度**：Flow 除 `K*d0²`，reward 分项和梯度占比逐轮记录；value/actor 使用各自 LR。
 7. **冻结参数**：EGNN、reference MOVE、PROCESS 无梯度且 optimizer 不包含；gradient hook 断言。
 8. **on-policy**：同一 batch 可 4 epoch，更新后 consumed；任何旧版本样本进入新 iteration 都拒绝。
-9. **恢复**：保存 actor/critic/optimizer/RNG/iteration/minibatch 顺序/reward spec/policy version；50+50 与 100 等价。
+9. **恢复**：保存 actor/critic/optimizer/RNG/iteration/minibatch 顺序/reward spec/policy version；50+50 与 100 **数值容差内**等价（RNG、optimizer 状态与离散记录严格相等；逐位等价在本 CPU 平台不成立，2026-12-05）。optimizer 的 weight decay 取配置值（0.0），零梯度参数不得漂移。
 10. **数值安全**：ratio 使用 `exp(clamp(log_ratio))` 前检查有限值，KL/entropy/grad/loss 全记录；NaN/Inf typed abort，不静默跳过。
 
 ## 6. 代码审查与合并顺序

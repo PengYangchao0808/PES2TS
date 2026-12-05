@@ -30,7 +30,7 @@ from pes2ts_data.readers.rp_teacher import RPTeacherReader
 from pes2ts_v5.configs.rl import RPRunConfig
 from pes2ts_v5.configs.schema import ExperimentConfig
 from pes2ts_v5.data.forward_view_build import IntentRecord
-from pes2ts_v5.data.rp_rollout import collect_episode
+from pes2ts_v5.data.rp_rollout import FakeTeacher, collect_episode
 from pes2ts_v5.training.rl_runner import (
     build_model,
     run_rp_eval,
@@ -69,6 +69,11 @@ def rp_run_config(exp: ExperimentConfig, *, outputs_root: str = "outputs/v7/runs
                                    backend_kind=backend, seed=exp.seed, outputs_root=outputs_root)
 
 
+def _grad_norm(module) -> float:
+    """L2 norm over the gradients present on ``module`` (0.0 when none)."""
+    return sum(float(p.grad.detach().pow(2).sum()) for p in module.parameters() if p.grad is not None) ** 0.5
+
+
 class RPTrainer(V5Trainer):
     """V5Trainer whose optimizer holds ONLY the trainable actor/critic groups."""
 
@@ -80,9 +85,14 @@ class RPTrainer(V5Trainer):
                                 ema_decay=None)
         super().__init__(model, None, train_cfg, out_dir=out_dir, experiment_id=exp.experiment_id,
                          validate_contract=False)  # type: ignore[arg-type]
+        # AdamW's own default is weight_decay=1e-2: pass the configured value explicitly,
+        # otherwise parameters with an exactly-zero gradient still decay (a false
+        # "policy_version changed" signal while the actor output never moves).
         self.optimizer = torch.optim.AdamW(model.parameter_groups(config.ppo.actor_lr,
-                                                                  config.ppo.critic_lr))
+                                                                  config.ppo.critic_lr),
+                                           weight_decay=float(train_cfg.weight_decay))
         self.rp_config = config
+        self.last_grad_norms: dict[str, float] | None = None
 
     def backward_step(self, loss: torch.Tensor) -> None:
         if not bool(torch.isfinite(loss)):
@@ -92,8 +102,13 @@ class RPTrainer(V5Trainer):
         grads = [p.grad for p in self.model.parameters() if p.grad is not None]
         if grads and not all(bool(torch.isfinite(g).all()) for g in grads):
             raise RPDispatchError("NONFINITE_GRADIENT", "non-finite gradient; typed abort")
+        self.last_grad_norms = {"actor": _grad_norm(self.model.actor), "critic": _grad_norm(self.model.critic)}
         self.model.assert_frozen_gradients_clean()
         self._optimizer_step()
+
+    def step_metrics(self) -> dict[str, float] | None:
+        """Per-step gradient norms captured between backward and optimizer step."""
+        return self.last_grad_norms
 
     def _check_contract(self, batch, metas) -> None:  # RP batches are torch tensors
         return None
@@ -180,6 +195,20 @@ class RPTeacher:
         return teacher_at_step(ref, prefix, alignment=self.alignment)
 
 
+class CohortFakeTeacher:
+    """Fake teacher for engineering runs on mixed-size cohorts: one harmonic
+    well per atom count (``FakeTeacher`` is bound to a single geometry)."""
+
+    def __init__(self) -> None:
+        self._teachers: dict[int, FakeTeacher] = {}
+
+    def __call__(self, transitions, state: RPPhysicalStateV1) -> RPTeacherRecordV1 | None:
+        key = len(state.atomic_numbers)
+        if key not in self._teachers:
+            self._teachers[key] = FakeTeacher(state.xyz)
+        return self._teachers[key](transitions, state)
+
+
 def build_backend(config: RPRunConfig, launcher=None, *, evidence_dir=None):
     if config.backend_kind != "fake":
         return LocalOrcaRelaxBackend(launcher=launcher, max_workers=int(config.rollout.orca_workers),
@@ -218,12 +247,14 @@ def run_rp_train_cmd(exp: ExperimentConfig, *, resume=None, out_dir=None, device
     run_root = Path(out_dir or config.outputs_root) / config.run_id
     model = build_model(config)
     trainer = RPTrainer(model, config, exp=exp, out_dir=run_root)
-    teacher = RPTeacher(TEACHER_DIR) if config.backend_kind != "fake" else None
+    # The fake engineering loop needs a reward signal too: without a teacher every
+    # advantage is zero and the actor can never move (V7.0 P0, 2026-12-05).
+    teacher = RPTeacher(TEACHER_DIR) if config.backend_kind != "fake" else CohortFakeTeacher()
     return run_rp_train(config, model=model, backend=build_backend(config, evidence_dir=run_root / "evidence"),
                         states0=states, intents=intents, backward_step=trainer.backward_step, teacher=teacher,
                         optimizer_state=trainer.optimizer.state_dict,
                         load_optimizer_state=trainer.optimizer.load_state_dict, resume_from=resume,
-                        checkpoint_dir=run_root / "checkpoints",
+                        checkpoint_dir=run_root / "checkpoints", step_metrics=trainer.step_metrics,
                         collector=make_collector(config.rollout.orca_workers))
 
 

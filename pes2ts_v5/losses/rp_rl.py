@@ -86,8 +86,10 @@ def ppo_loss(batch: RPOnPolicyBatch, *, new_policy, values: torch.Tensor, config
         raise RPLossError("RATIO_OVERFLOW", "exp(log ratio) overflowed")
     adv = batch.advantages * mask
     if getattr(config, "normalise_advantage", True):
-        adv_std = (adv.pow(2).sum() / n_valid).sqrt()
-        adv = (adv - (adv.sum() / n_valid) * mask) / (adv_std + 1e-8) * mask
+        # batch-wide moments: a per-minibatch normalisation would zero every
+        # single-sample minibatch (actor zero-update, V7.0 P0)
+        adv_mean, adv_std = batch.advantage_statistics()
+        adv = (adv - adv_mean * mask) / (adv_std + 1e-8) * mask
     unclipped = ratio * adv
     clipped = torch.clamp(ratio, 1.0 - config.clip, 1.0 + config.clip) * adv
     surr = -torch.minimum(unclipped, clipped) * mask

@@ -114,6 +114,16 @@ def _collect(model: RPActorCritic, backend: RelaxBackend, config, states0: list[
                             teacher=teacher, role=role) for b in range(n)]
 
 
+def _param_snapshot(module) -> dict[str, torch.Tensor]:
+    return {n: p.detach().clone() for n, p in module.named_parameters() if p.requires_grad}
+
+
+def _param_delta(before: dict[str, torch.Tensor], module) -> float:
+    """max |theta_after - theta_before| over the trainable parameters of ``module``."""
+    now = {n: p.detach() for n, p in module.named_parameters()}
+    return max((float((now[n] - t).abs().max()) for n, t in before.items()), default=0.0)
+
+
 def run_rp_train(config, *, model: RPActorCritic, backend: RelaxBackend, states0: list[RPPhysicalStateV1],
                  intents: dict[str, IntentRecord], backward_step: BackwardStep,
                  teacher: TeacherCallable | None = None, run_store: RPRunStore | None = None,
@@ -121,8 +131,17 @@ def run_rp_train(config, *, model: RPActorCritic, backend: RelaxBackend, states0
                  load_optimizer_state: Callable[[dict], None] | None = None,
                  resume_from: str | Path | None = None, checkpoint_dir: str | Path | None = None,
                  flow_episodes: list[RPEpisode] | None = None,
-                 iterations: int | None = None, collector: Collector | None = None) -> dict[str, Any]:
-    """PPO loop over ``iterations``; returns a run summary (exact-resume safe)."""
+                 iterations: int | None = None, collector: Collector | None = None,
+                 step_metrics: Callable[[], dict[str, float] | None] | None = None,
+                 abort_on_actor_stall: int = 0) -> dict[str, Any]:
+    """PPO loop over ``iterations``; returns a run summary (exact-resume safe).
+
+    First-class update monitors are written to ``history[i]["update"]``:
+    ``actor_param_delta`` / ``actor_grad_norm_*`` / ``policy_version`` before and
+    after the update.  ``abort_on_actor_stall > 0`` stops the run (summary key
+    ``abort_reason = "ACTOR_STALL"``) after that many consecutive iterations in
+    which the actor parameters did not move.
+    """
     n_iter = int(iterations or config.resource.iterations)
     bsz = int(config.rollout.episodes_per_batch)
     store = run_store or RPRunStore(config.outputs_root, run_id=config.run_id)
@@ -140,6 +159,7 @@ def run_rp_train(config, *, model: RPActorCritic, backend: RelaxBackend, states0
         if load_optimizer_state is not None and extra.get("optimizer_state") is not None:
             load_optimizer_state(extra["optimizer_state"])
     collect = collector or _collect
+    stall, abort_reason = 0, None
     while state.iteration < n_iter:
         it = state.iteration
         episodes = collect(model, backend, config, states0, intents, teacher, role="ppo", iteration=it, n=bsz)
@@ -147,9 +167,14 @@ def run_rp_train(config, *, model: RPActorCritic, backend: RelaxBackend, states0
             store.append_episode(ep)
         batch = build_batch(episodes, config=config.ppo, batch_id=f"it{it:05d}",
                             order_seed=int(config.rollout.seed) * 1000 + it)
+        actor_before, critic_before = _param_snapshot(model.actor), _param_snapshot(model.critic)
+        version_before, grad_norms = model.policy_version, []
         plan = PPOUpdatePlan(model, batch, config.ppo)
         for step in plan:
             backward_step(step.loss)
+            probe = step_metrics() if step_metrics is not None else getattr(backward_step, "last_grad_norms", None)
+            if isinstance(probe, dict):
+                grad_norms.append(float(probe.get("actor", 0.0)))
         model.assert_frozen_gradients_clean()
         plan.assert_consumed()
         state.consumed_batch_ids.append(batch.batch_id)
@@ -164,13 +189,29 @@ def run_rp_train(config, *, model: RPActorCritic, backend: RelaxBackend, states0
                 backward_step(loss)
             model.assert_frozen_gradients_clean()
             entry["flow"] = report
+        entry["update"] = {
+            "policy_version_before": version_before, "policy_version_after": model.policy_version,
+            "actor_param_delta": _param_delta(actor_before, model.actor),
+            "critic_param_delta": _param_delta(critic_before, model.critic),
+            "actor_grad_norm_mean": (sum(grad_norms) / len(grad_norms)) if grad_norms else None,
+            "actor_grad_norm_max": max(grad_norms) if grad_norms else None,
+            "actor_zero_grad_steps": sum(1 for g in grad_norms if g == 0.0),
+            "grad_probe_steps": len(grad_norms)}
         state.history.append(entry)
         state.iteration += 1
         if checkpoint_dir is not None and it % int(config.resource.checkpoint_every) == 0:
             _checkpoint(model, Path(checkpoint_dir), state, optimizer_state, it)
+        if abort_on_actor_stall:
+            stall = stall + 1 if entry["update"]["actor_param_delta"] == 0.0 else 0
+            if stall >= int(abort_on_actor_stall):
+                abort_reason = "ACTOR_STALL"
+                break
     store.write_index()
-    return {"run_id": config.run_id, "iterations": state.iteration, "policy_version": model.policy_version,
-            "consumed_batch_ids": state.consumed_batch_ids, "history": state.history}
+    summary = {"run_id": config.run_id, "iterations": state.iteration, "policy_version": model.policy_version,
+               "consumed_batch_ids": state.consumed_batch_ids, "history": state.history}
+    if abort_reason:
+        summary["abort_reason"] = abort_reason
+    return summary
 
 
 def _checkpoint(model: RPActorCritic, directory: Path, state: RPRunState,

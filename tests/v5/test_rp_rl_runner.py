@@ -37,8 +37,10 @@ def _single_thread_bitwise():
     torch.set_num_threads(before)
 
 
-def _stepper(model, cfg):
-    opt = torch.optim.SGD(model.parameter_groups(cfg.ppo.actor_lr, cfg.ppo.critic_lr), lr=1.0)
+def _stepper(model, cfg, lr: float = 1.0):
+    # ``lr=1.0`` saturates every update (visible smoke); the resume test uses a small
+    # step so that float noise is not amplified by the update dynamics.
+    opt = torch.optim.SGD(model.parameter_groups(cfg.ppo.actor_lr, cfg.ppo.critic_lr), lr=lr)
     state = {"steps": 0}
 
     def backward_step(loss: torch.Tensor) -> None:
@@ -75,7 +77,9 @@ def _same(a, b, path: str = "history", *, rel: float = 1e-4, tol: float = 1e-5) 
     exact for RNG, optimizer state and every discrete record (batch ids,
     minibatch indices, termination reasons) and float-tight for numerics.
     """
-    if isinstance(a, dict) and isinstance(b, dict):
+    if path.endswith(("policy_version_before", "policy_version_after")):
+        assert len(a) == len(b) == 64, path                                     # sha256: not float-comparable
+    elif isinstance(a, dict) and isinstance(b, dict):
         assert a.keys() == b.keys(), f"{path}: keys differ"
         for key in a:
             _same(a[key], b[key], f"{path}.{key}", rel=rel, tol=tol)
@@ -115,30 +119,28 @@ def test_exact_resume_5_plus_5_equals_10(tmp_path):
     cfg = make_config(max_steps=2, batch=2, iterations=10, run_id="eq", seed=5)
     torch.manual_seed(77)
     full_model = build_model(cfg)
-    full = _run(cfg, full_model, _stepper(full_model, cfg), iterations=10)
+    full = _run(cfg, full_model, _stepper(full_model, cfg, lr=1e-5), iterations=10)
     torch.manual_seed(77)
     half_model = build_model(cfg)
-    half_step = _stepper(half_model, cfg)
+    half_step = _stepper(half_model, cfg, lr=1e-5)
     first = _run(cfg, half_model, half_step, iterations=5, checkpoint_dir=tmp_path / "ck")
     torch.manual_seed(1)                                                        # different start: must not matter
     resumed_model = build_model(cfg)
-    resumed_step = _stepper(resumed_model, cfg)
+    resumed_step = _stepper(resumed_model, cfg, lr=1e-5)
     second = _run(cfg, resumed_model, resumed_step, iterations=10,
                   resume=tmp_path / "ck" / "iter00004.pt")
     assert first["iterations"] == 5 and second["iterations"] == 10
     a, b, c = _params(full_model), _params(half_model), _params(resumed_model)
     for n in a:
-        assert torch.allclose(a[n], c[n], rtol=1e-3, atol=1e-5), f"5+5 resumed != 10 straight: {n}"
+        assert torch.allclose(a[n], c[n], rtol=1e-3, atol=1e-6), f"5+5 resumed != 10 straight: {n}"
     assert any(not torch.equal(a[n], b[n]) for n in a)                          # the first half really differs
+    assert all(e["update"]["actor_param_delta"] > 0.0 for e in full["history"])  # non-vacuous: the actor learns
     assert second["consumed_batch_ids"] == full["consumed_batch_ids"]
     assert [h["indices"] for h in second["history"][2]["ppo"]["history"]] == \
         [h["indices"] for h in full["history"][7]["ppo"]["history"]]
-    # First resumed iteration re-enters the straight trajectory float-tight; later
-    # iterations keep every discrete record exact while the saturated-SGD policy
-    # statistics (approx_kl / ratio) drift with the float noise amplified by the
-    # update dynamics, so they are compared with a looser numeric tolerance.
-    _same(second["history"][0], full["history"][5])
-    _same(second["history"][1:], full["history"][6:], rel=2e-2, tol=1e-3)
+    # Resume restores RNG + optimizer + iteration state: the same trajectory to
+    # float tolerance (bitwise equality does not hold on this CPU stack).
+    _same(second["history"], full["history"][5:])
 
 
 def test_eval_and_public_helpers(tmp_path):

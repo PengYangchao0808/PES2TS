@@ -107,13 +107,24 @@ class PPOUpdatePlan:
         def mean(key: str) -> float:
             return (sum(h[key] for h in hist) / len(hist)) if hist else 0.0
 
+        # Per-step ratio spread over the last epoch (meaningful even when every
+        # minibatch holds a single sample) and the critic's explained variance
+        # on the collected batch (collection-time values vs. GAE returns).
+        last_epoch = hist[-1]["epoch"] if hist else -1
+        ratios = torch.tensor([h["ratio_mean"] for h in hist if h["epoch"] == last_epoch], dtype=torch.float64)
+        ratio_std = float(ratios.std(unbiased=False)) if ratios.numel() > 1 else 0.0
+        ret, val = self.batch.returns[self.batch.mask], self.batch.old_values[self.batch.mask]
+        var_ret = float(ret.var(unbiased=False)) if ret.numel() > 1 else 0.0
+        explained_variance = (1.0 - float((ret - val).var(unbiased=False)) / var_ret) if var_ret > 1e-12 else 0.0
         return {"epochs": int(self.config.epochs), "n_steps": len(hist), "completed": self.completed,
                 "stopped_early": self.stopped_early, "batch_id": self.batch.batch_id,
-                "batch_consumed": self.batch.consumed,
+                "batch_consumed": self.batch.consumed, "n_valid": self.batch.n_valid,
                 "mean_approx_kl": mean("approx_kl"), "max_approx_kl": max(
                     (h["approx_kl"] for h in hist), default=0.0),
                 "mean_clip_frac": mean("clip_frac"), "mean_value_loss": mean("value_loss"),
-                "mean_policy_loss": mean("policy_loss"), "history": hist}
+                "mean_policy_loss": mean("policy_loss"), "ratio_std": ratio_std,
+                "explained_variance": explained_variance,
+                "advantage_std_raw": self.batch.advantage_statistics()[1], "history": hist}
 
     def assert_consumed(self) -> None:
         if not self.batch.consumed:

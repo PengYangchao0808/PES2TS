@@ -97,6 +97,15 @@ class RPActorCritic(nn.Module):
                    actor=actor, critic=critic, action_std=actor_config.action_std)
 
     # -- parameters ------------------------------------------------------------
+    def train(self, mode: bool = True) -> "RPActorCritic":
+        """``train()`` never re-enables train mode inside the frozen references
+        (dropout / normalisation drift would silently change the policy mean)."""
+        super().train(mode)
+        self.reference_move.eval()
+        if self.process_reference is not None:
+            self.process_reference.eval()
+        return self
+
     def frozen_parameters(self) -> list[nn.Parameter]:
         return [p for p in self.parameters() if not p.requires_grad]
 
