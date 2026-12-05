@@ -147,7 +147,7 @@ class RPTransitionRecordV1:
             _finite_or_none(getattr(self, name), f"{name.upper()}_NONFINITE")
 
     def to_payload(self) -> dict[str, JSONValue]:
-        return {
+        payload: dict[str, JSONValue] = {
             "schema_version": TRANSITION_SCHEMA_VERSION,
             "reaction_id": self.reaction_id,
             "episode_id": self.episode_id,

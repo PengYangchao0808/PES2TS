@@ -52,6 +52,16 @@ def test_transition_round_trip_and_sha_stability():
     assert payload["xyz_before"][0][0] == pytest.approx(float(np.float32(MINIMAL_XYZ[0, 0])))
 
 
+def test_physics_detail_is_additive_in_the_payload():
+    """Day-2: the typed failure detail is written only when present (older records stay valid)."""
+    plain = _transition()
+    assert "physics_detail" not in plain.to_payload()
+    detail = "free-atom residual gradient rms 0.012 / max 0.042 Eh/bohr above the soft limits"
+    failed = _transition(step_status="GEOMETRY_FAIL", orca_status="MAXITER_SOFT", physics_detail=detail)
+    assert failed.to_payload()["physics_detail"] == detail
+    assert failed.record_sha256() != plain.record_sha256()
+
+
 def test_transition_rejects_missing_cost_without_reason_and_bad_semantics():
     with pytest.raises(RPRecordError, match="COST_MISSING"):
         _transition(cpu_seconds=None, wall_seconds=None)
