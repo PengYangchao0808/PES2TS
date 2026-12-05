@@ -18,6 +18,7 @@ from typing import Final, Mapping
 import numpy as np
 import torch
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_core.contracts.rp_actions import (
     FORBIDDEN_ACTOR_FIELDS,
     RPActionError,
@@ -59,13 +60,8 @@ ACTOR_FORBIDDEN_FIELDS: Final[tuple[str, ...]] = tuple(dict.fromkeys(
      *SUPERVISION_KEYS, "energy_x0", "energy_reference_x0")))
 
 
-class RPViewError(ValueError):
+class RPViewError(TypedContractError, ValueError):
     """Typed rejection of an illegal view payload (``code`` / ``detail``)."""
-
-    def __init__(self, code: str, detail: str):
-        super().__init__(f"{code}: {detail}")
-        self.code = code
-        self.detail = detail
 
 
 def _require(condition: bool, code: str, detail: str) -> None:

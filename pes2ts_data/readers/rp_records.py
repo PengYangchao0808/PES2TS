@@ -23,6 +23,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_core.contracts.rp_records import (
     CENSORED_REASONS,
     EPISODE_SCHEMA_VERSION,
@@ -51,13 +52,8 @@ REQUIRED_EPISODE_FIELDS = (
 )
 
 
-class RPRunReaderError(ValueError):
+class RPRunReaderError(TypedContractError, ValueError):
     """Typed rejection for malformed / tampered run records."""
-
-    def __init__(self, code: str, detail: str):
-        super().__init__(f"{code}: {detail}")
-        self.code = code
-        self.detail = detail
 
 
 def _check(condition: bool, code: str, detail: str, problems: list[str]) -> bool:

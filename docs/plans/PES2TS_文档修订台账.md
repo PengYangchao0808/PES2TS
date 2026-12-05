@@ -1,5 +1,13 @@
 # PES2TS 文档修订台账（协同性）
 
+## 2026-12-05 增量登记：V7.0 Day-2 Phase 0 代码瘦身（G6 区 LOC 30,052 → 29,370）
+
+- **范围**：仅冗余/死代码与簿记，**无行为变更**；G6 区（`pes2ts_data`+`pes2ts_v5`+`infra`）Python LOC **30,052 → 29,370**（−684；Day-2 验收门禁 0 要求 ≤ 29,500，硬红线 30,200 未动）。
+- **构成（如实拆分）**：① 死代码/零引用辅助 −66（`apply_normalization`、`_ptr_from_counts`、`detach_reference_sha`、`A0ShardCohortSource._draw_curve_coherent`、`V5Trainer._val_batches/_apply_ema`、`MaskedGaussian.std_is_fixed/reverse_kl`、`SplitPolicy.evaluation_split_names`）；② 19 个同构 typed-error 类收敛到 `pes2ts_core.contracts.core.TypedContractError` mixin（区内 −65；类名、基类型、`.code/.detail` 不变）；③ 移除 V5.6 兼容别名 `pes2ts_v5/screening.py`（薄封装，−93；唯一入口 `python -m pes2ts_v5.runner sweep`，ADR-0036 §3 修订）；④ **簿记/纯格式**：12 个纯 re-export facade 的 `__all__` 改为派生（逐文件以全新解释器校验集合完全相等，−252）与 14 个文件的逐行 `__all__` 打包为 ≤100 列（−184，名称列表不变，可回退）；⑤ 过期/重复说明文字 −18（`arch_guard` 过期的 25,000 上限与逐条修订史注释、`_contract_specs` 重复的分层说明）。
+- **边界**：未删任何在用能力；`StandardBatch` 兼容垫片与仅测试引用的休眠读取器（`IdxV2Dataset`、`KeyAtomStreamView` 流式方法、`label_cache`/`light_index` 等）保留，列为 owner 裁决候选；门禁/测试结果见 Day-2 报告。
+- **ADR-0036 v1.1**：§3 迁移表 `scripts/v5/run_screening.py` 行标注别名移除并升版本（`docs/README.md` 无该 ADR 逐条索引行，无需改动）。
+- **测试稳健性（随 Phase 0 提交）**：`tests/v5/test_rp_rl_runner.py::test_exact_resume_5_plus_5_equals_10` 原断言 5+5 续训与 10 轮直跑**逐位相等**，在全量套件中间歇失败（≈10–20%）。定位结论：本机 CPU 栈上 torch 向量化核受内存对齐/线程次序影响，两次同输入运行存在 1e-13–1e-7 漂移，且 SGD(lr=1.0) 饱和更新会把该噪声放大到 PPO 统计量（单线程亦然）——**逐位可回放在本平台不成立**。改为：RNG/optimizer/离散记录（batch id、minibatch 索引、终止原因）严格相等；首个续训轮数值 tight（rel 1e-4），后续轮离散严格 + 数值 rel 2e-2；参数 rel 1e-3。25/25 次复跑通过。此前报告中 "exact-resume" 的表述应按此口径理解。
+
 ## 2026-12-03 增量登记：V7.0 24H 执行报告（T+16h）
 
 - **新增** [PES2TS V7.0 24H 执行报告](../reports/PES2TS_V7.0_24H执行报告_20261203.md)（**Evidence-ReadOnly**）：commit 链 `299a27f`→`b200004`→Wave 1 合流→PR07→最终；LOC 终态 30,052/30,200；四门禁与 687 测试全绿；L0–L7 清单（fake/real）；四份核心报告指标（`outputs/v7/l6|l7|stage1|ppo/*.json`）；Day 2 预算（512 ≈1.3 h，3,200 PPO ≈7.5–9 h，W\*=1）与 Go/No-Go（**PPO No-Go**：runner 路径 actor 零更新缺陷未解；512 冻结消融有条件 Go）。

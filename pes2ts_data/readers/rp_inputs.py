@@ -27,6 +27,7 @@ from typing import Final
 
 import numpy as np
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_core.contracts.rp_actions import RPBudget, RPPhysicalStateV1
 from pes2ts_core.utils.hashing import sha256_bytes, sha256_file, stable_json_dumps
 
@@ -39,12 +40,8 @@ BUDGET: Final[RPBudget] = RPBudget(steps=48, gradient_calls=1200, cpu_seconds=36
 _RAGGED: Final[tuple[str, ...]] = ("z", "xyz", "active", "edits", "orders", "cv")
 
 
-class RPInputsError(ValueError):
+class RPInputsError(TypedContractError, ValueError):
     """Typed loader refusal (stable ``.code``)."""
-
-    def __init__(self, code: str, detail: str) -> None:
-        super().__init__(f"{code}: {detail}")
-        self.code, self.detail = code, detail
 
 
 @dataclass(frozen=True)

@@ -70,7 +70,7 @@ G6 size / anti-fork
       and no campaign-versioned filenames (enforced by G2); both are reported
       in ``anti_fork``;
     * the combined ``pes2ts_data + pes2ts_v5 + infra`` Python LOC must stay
-      under 25,000.
+      under `MAX_ACTIVE_LOC` (the constant carries its amendment ledger).
 
 Public API: ``Finding(path, line, gate, message, code="")``, per-gate
 ``scan_g1 .. scan_g6``, ``scan(root) -> list[Finding]`` (unbaselined hard
@@ -96,26 +96,10 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 __all__ = [
-    "ACTIVE_ZONES",
-    "BASELINE_PATH",
-    "Finding",
-    "FROZEN_PREFIXES",
-    "GuardConfigError",
-    "INFRA_G3_EXCEPTIONS",
-    "MAX_ACTIVE_LOC",
-    "MAX_FILE_LINES",
-    "RuffUnavailable",
-    "active_stats",
-    "load_baseline",
-    "main",
-    "run_guard",
-    "scan",
-    "scan_g1",
-    "scan_g2",
-    "scan_g3",
-    "scan_g4",
-    "scan_g5",
-    "scan_g6",
+    "ACTIVE_ZONES", "BASELINE_PATH", "Finding", "FROZEN_PREFIXES", "GuardConfigError",
+    "INFRA_G3_EXCEPTIONS", "MAX_ACTIVE_LOC", "MAX_FILE_LINES", "RuffUnavailable", "active_stats",
+    "load_baseline", "main", "run_guard", "scan", "scan_g1", "scan_g2", "scan_g3", "scan_g4",
+    "scan_g5", "scan_g6",
 ]
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -146,15 +130,10 @@ SIZE_ZONES = ("pes2ts_data", "pes2ts_v5", "infra")
 
 #: G6 limits (anti-fork / size discipline).
 MAX_FILE_LINES = 350
-MAX_ACTIVE_LOC = 30_200  # FINAL (owner 2026-12-03): third re-baseline after PR07 wiring (29,619) + the
-# cohort input adapter (~300) + environment de-duplication (~60).  Hard stop:
-# every later change to pes2ts_data/pes2ts_v5/infra must be net-zero or negative.
-# 2026-12-03 owner-approved second re-baseline (+1,500) after the
-# Wave 1-2 merge measured 29,260: actual W1 1,454 (D 1,184 / B 270) + W2 2,601 (C)
-# vs the planned 1,110.  PR07 wiring (~+200) is the only remaining G6 addition.
-# Wave ledger (owner ruling 2026-12-03): W0 170 / W1 220 / W2 900 / W3 1,170 planned;
-# (superseded by the 30,200 final re-baseline above).
-# 2026-12-02 owner-approved +500: V6.1 eg11_es (E_start reference + ALIGN) wiring
+MAX_ACTIVE_LOC = 30_200  # FINAL (owner 2026-12-03): hard stop -- every later change to
+# pes2ts_data/pes2ts_v5/infra must be net-zero or negative.  Amendment ledger
+# (25,200 -> 28,000 -> 29,500 -> 30,200): docs/reports/
+# PES2TS_V7.0_24H执行报告_20261203.md section 1.
 MAX_GRANDFATHERED = 40  # keep the grandfather list short and explicit
 
 #: ``v55_*`` .. ``v59_*`` / ``v563_*`` (V5.5+ sub-campaigns) and ``v6_*`` ..

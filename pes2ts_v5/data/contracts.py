@@ -319,20 +319,8 @@ def assert_batch_fields(batch: Any, required: Iterable[str]) -> None:
 
 
 __all__ = [
-    "IDX_V2_PREFIX",
-    "IDENTITY_FIELDS",
-    "DataContractError",
-    "DataContractUnavailable",
-    "DataError",
-    "DataSourceUnreachable",
-    "assert_batch_fields",
-    "contract_backend",
-    "contract_version",
-    "contract_violation_type",
-    "contracts_available",
-    "legacy_mapping",
-    "make_sequence_batch",
-    "provenance_tokens",
-    "to_sequence_batches",
-    "validate_sequence_batch",
+    "IDX_V2_PREFIX", "IDENTITY_FIELDS", "DataContractError", "DataContractUnavailable", "DataError",
+    "DataSourceUnreachable", "assert_batch_fields", "contract_backend", "contract_version",
+    "contract_violation_type", "contracts_available", "legacy_mapping", "make_sequence_batch",
+    "provenance_tokens", "to_sequence_batches", "validate_sequence_batch",
 ]

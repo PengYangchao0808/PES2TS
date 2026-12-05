@@ -27,6 +27,8 @@ from typing import Any
 
 import numpy as np
 
+from pes2ts_core.contracts.core import TypedContractError
+
 COHORT_SCHEMA_VERSION = "pes2ts_rp_run_manifest_entries_v1"
 PILOT_MANIFEST = Path("data/manifests/v7_rl_pilot_5k_v1.json")
 PILOT_SCHEMA = "pes2ts_v7_rl_pilot_5k_v1"
@@ -41,13 +43,8 @@ SPLIT_SEED_XOR = 0x5EED53
 DEFAULT_INNER_VAL_FRACTION = 0.2
 
 
-class RPCohortError(ValueError):
+class RPCohortError(TypedContractError, ValueError):
     """Typed rejection for cohort misuse (stable ``.code``)."""
-
-    def __init__(self, code: str, detail: str):
-        super().__init__(f"{code}: {detail}")
-        self.code = code
-        self.detail = detail
 
 
 def _require(condition: bool, code: str, detail: str) -> None:

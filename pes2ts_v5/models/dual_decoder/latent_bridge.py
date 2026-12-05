@@ -11,7 +11,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-import torch
 import torch.nn as nn
 
 from pes2ts_v5.models.dual_decoder.bridge_geometry import (
@@ -97,17 +96,6 @@ class LatentBridge(nn.Module):
             q0_raw=packet.q0_raw, endpoint0_logit=packet.e0,
             bridge_spec_sha256=BRIDGE_SPEC_SHA256,
             encoder_ckpt_sha256=self.encoder_ckpt_sha256)
-
-
-def detach_reference_sha(state: Mapping[str, torch.Tensor]) -> str:
-    """Small helper for cache identities (sorted-key SHA over tensors)."""
-    import hashlib
-
-    h = hashlib.sha256()
-    for key in sorted(state):
-        h.update(key.encode("utf-8"))
-        h.update(state[key].detach().cpu().contiguous().numpy().tobytes())
-    return h.hexdigest()
 
 
 __all__ = [

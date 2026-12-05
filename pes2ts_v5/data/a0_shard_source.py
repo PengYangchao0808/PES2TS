@@ -194,25 +194,6 @@ class A0ShardCohortSource(DualDecoderSource):
         picks = np.sort(np.asarray(picks, dtype=np.int64))
         return self._batch(picks, "a0_train")
 
-    def _draw_curve_coherent(self, update: int) -> GraphBatch:
-        rng = np.random.default_rng(
-            int(self.seed) * 1_000_003 + int(update) * 9_176)
-        keys = list(self._train_groups)
-        picks = rng.choice(len(keys), size=min(self.curves_per_batch,
-                                               len(keys)), replace=False)
-        positions: list[int] = []
-        for index in picks.tolist():
-            pool = self._train_groups[keys[int(index)]]
-            take = min(self.frames_per_curve, int(pool.size))
-            chosen = rng.choice(pool, size=take,
-                                replace=take < self.frames_per_curve)
-            positions.extend(int(p) for p in chosen.tolist())
-        target = int(self.batch_graphs)
-        while len(positions) < target:
-            positions.append(int(rng.choice(positions)))
-        return self._batch(np.sort(np.asarray(positions[:target],
-                                              dtype=np.int64)), "a0_train")
-
     def inner_val_batches(self, limit: int) -> list[GraphBatch]:
         if self.n_inner_val == 0:
             return []

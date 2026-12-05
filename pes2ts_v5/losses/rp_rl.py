@@ -18,19 +18,15 @@ from typing import Final
 import torch
 import torch.nn.functional as F
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_v5.data.rp_batch import RPOnPolicyBatch
 from pes2ts_v5.models.rp_rl.distribution import masked_gaussian_kl
 
 LOSS_SCHEMA: Final[str] = "pes2ts_rp_ppo_loss_v1"
 
 
-class RPLossError(RuntimeError):
+class RPLossError(TypedContractError, RuntimeError):
     """Typed abort of a PPO loss evaluation (``code`` / ``detail``)."""
-
-    def __init__(self, code: str, detail: str = "") -> None:
-        super().__init__(f"{code}: {detail}" if detail else code)
-        self.code = str(code)
-        self.detail = str(detail)
 
 
 @dataclass(frozen=True, slots=True)

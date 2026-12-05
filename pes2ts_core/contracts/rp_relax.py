@@ -20,6 +20,7 @@ from typing import Final, Literal, Mapping, Protocol, runtime_checkable
 
 import numpy as np
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_core.contracts.rp_actions import RPActionError, RPActionV1, RPPhysicalStateV1
 from pes2ts_core.contracts.rp_records import RPRecordError, canonical_sha256
 
@@ -287,13 +288,8 @@ class RelaxOutcome:
     attempts: tuple[dict[str, object], ...]
 
 
-class RelaxBackendError(RuntimeError):
+class RelaxBackendError(TypedContractError, RuntimeError):
     """Typed backend failure (launch/infrastructure), not a chemistry result."""
-
-    def __init__(self, code: str, detail: str):
-        super().__init__(f"{code}: {detail}")
-        self.code = code
-        self.detail = detail
 
 
 @runtime_checkable

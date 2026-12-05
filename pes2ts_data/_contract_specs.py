@@ -1,19 +1,8 @@
 """Field specs and stable codes for the 3-layer data-batch contract (v2).
 
-Internal module: the public API is :mod:`pes2ts_data.contracts`.  Kept separate
-so ``contracts.py`` stays a thin, readable facade (project rule: files <= 350
-lines).
-
-Contract v2 layout
-------------------
-``BaseBatch``      identity/provenance layer: ``sample_id``, ``targets``,
-                   ``split_tag``, ``provenance``.
-``SequenceBatch``  legacy V5.6 trajectory compat fields (8).
-``GraphBatch``     geometric batch fields (7).
-``StandardBatch``  deprecated v1 union used only through the compatibility shim.
-
-Constitution mapping: R1 (truth isolation), R5 (full-cost retention), R6 (split
-firewall tags) and P2 (typed honest rejection with stable codes).
+Internal module: the public API is :mod:`pes2ts_data.contracts`, which also
+documents the layer layout and the constitution mapping (R1 / R5 / R6 / P2).
+Kept separate so ``contracts.py`` stays a readable facade (files <= 350 lines).
 """
 
 from __future__ import annotations
@@ -22,20 +11,9 @@ from dataclasses import dataclass
 from typing import Final
 
 __all__ = [
-    "BASE_FIELDS",
-    "CODES",
-    "COMPAT_FIELDS",
-    "CONTRACT_REQUIRED_FIELDS",
-    "CONTRACT_VERSION",
-    "DTYPE_FAMILIES",
-    "FIELD_SPECS",
-    "GRAPH_FIELDS",
-    "IDENTITY_FIELDS",
-    "LEGACY_CONTRACT_VERSION",
-    "LEGACY_FIELD_MAP",
-    "LEGACY_TO_STANDARD",
-    "SPLIT_TAGS",
-    "STANDARD_TO_LEGACY",
+    "BASE_FIELDS", "CODES", "COMPAT_FIELDS", "CONTRACT_REQUIRED_FIELDS", "CONTRACT_VERSION",
+    "DTYPE_FAMILIES", "FIELD_SPECS", "GRAPH_FIELDS", "IDENTITY_FIELDS", "LEGACY_CONTRACT_VERSION",
+    "LEGACY_FIELD_MAP", "LEGACY_TO_STANDARD", "SPLIT_TAGS", "STANDARD_TO_LEGACY",
     "TRUTH_FIELD_PATTERNS",
 ]
 

@@ -26,26 +26,10 @@ from typing import Any, Iterable, Mapping
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 __all__ = [
-    "BASE_SPLIT_NAMES",
-    "CONFIRM_N",
-    "CONFIRM_SPLIT",
-    "REQUIRED_LAYERS",
-    "SPLIT_POLICY_SCHEMA_ID",
-    "TEST_SET_NAMES",
-    "ConfirmSpec",
-    "LayerSpec",
-    "RulesSpec",
-    "SplitPolicy",
-    "SplitPolicyError",
-    "SplitViolation",
-    "TestSetSpec",
-    "assert_no_family_leak",
-    "assert_sealed",
-    "check_split_frame",
-    "default_split_policy_path",
-    "family_leaks",
-    "load_split_policy",
-    "validate_split_policy_doc",
+    "BASE_SPLIT_NAMES", "CONFIRM_N", "CONFIRM_SPLIT", "REQUIRED_LAYERS", "SPLIT_POLICY_SCHEMA_ID",
+    "TEST_SET_NAMES", "ConfirmSpec", "LayerSpec", "RulesSpec", "SplitPolicy", "SplitPolicyError",
+    "SplitViolation", "TestSetSpec", "assert_no_family_leak", "assert_sealed", "check_split_frame",
+    "default_split_policy_path", "family_leaks", "load_split_policy", "validate_split_policy_doc",
 ]
 
 #: Schema id carried by ``config/data/splits.yaml``.
@@ -248,11 +232,6 @@ class SplitPolicy(BaseModel):
         names = {CONFIRM_SPLIT} | {name for name, spec in self.test_sets.items()
                                   if spec.sealed}
         return frozenset(names)
-
-    @property
-    def evaluation_split_names(self) -> frozenset[str]:
-        """Split names that are legitimately used for evaluation."""
-        return frozenset(self.test_set_names) | {CONFIRM_SPLIT}
 
     def layer_of(self, split: str) -> str:
         """Return the layer that produces ``split``.

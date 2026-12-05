@@ -248,12 +248,6 @@ class V5Trainer:
             seed=self.cfg.seed, fraction=self.cfg.subset_fraction,
             max_batches=self.cfg.max_train_batches, drop_last=False))
 
-    def _val_batches(self):
-        return self._with_contract(self.dataset.iter_batches(
-            self.val_split, batch_size=self.cfg.batch_size, shuffle=False,
-            seed=self.cfg.seed, fraction=self.cfg.subset_fraction,
-            max_batches=self.cfg.max_val_batches, drop_last=False))
-
     @staticmethod
     def _to_device(batch: dict, device) -> dict:
         return {k: (v.to(device) if torch.is_tensor(v) else v)
@@ -318,9 +312,6 @@ class V5Trainer:
 
     def ema_state(self) -> dict[str, torch.Tensor] | None:
         return self._ema_state
-
-    def _apply_ema(self) -> bool:
-        return self.apply_ema()
 
     def current_lr(self) -> float:
         if not self.optimizer.param_groups:

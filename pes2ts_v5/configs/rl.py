@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass, fields, is_dataclass
 from typing import Any, Final, Mapping, get_type_hints
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_core.contracts.rp_actions import ACTION_STD_A, MAX_COMPONENT_A, MAX_STEPS
 from pes2ts_core.contracts.rp_relax import RPPhysicsConfigV1
 from pes2ts_core.utils.hashing import JSONValue, sha256_bytes, stable_json_dumps
@@ -23,13 +24,8 @@ BACKEND_KINDS: Final[tuple[str, ...]] = ("fake", "local_orca")
 QC_SCHEMAS: Final[tuple[str, ...]] = ("eg11", "eg11_es")
 CANDIDATE_RULES: Final[tuple[str, ...]] = ("highest_energy", "best_process", "low_gradient_near_peak")
 
-class RPConfigError(ValueError):
+class RPConfigError(TypedContractError, ValueError):
     """Typed rejection of an invalid RP-RL configuration document."""
-
-    def __init__(self, code: str, detail: str):
-        super().__init__(f"{code}: {detail}")
-        self.code = code
-        self.detail = detail
 
 def _require(condition: bool, code: str, detail: str) -> None:
     if not condition:

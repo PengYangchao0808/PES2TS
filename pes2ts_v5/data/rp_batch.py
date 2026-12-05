@@ -16,6 +16,7 @@ from typing import Any, Final
 import numpy as np
 import torch
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_v5.data.rp_rollout import RPEpisode
 from pes2ts_v5.data.rp_views import RPActorView, RPCriticView
 from pes2ts_v5.training.gae import compute_gae
@@ -23,13 +24,8 @@ from pes2ts_v5.training.gae import compute_gae
 BATCH_SCHEMA: Final[str] = "pes2ts_rp_on_policy_batch_v1"
 
 
-class RPBatchError(RuntimeError):
+class RPBatchError(TypedContractError, RuntimeError):
     """Typed refusal of an illegal batch construction / reuse."""
-
-    def __init__(self, code: str, detail: str = "") -> None:
-        super().__init__(f"{code}: {detail}" if detail else code)
-        self.code = str(code)
-        self.detail = str(detail)
 
 
 @dataclass

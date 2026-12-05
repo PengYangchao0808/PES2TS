@@ -4,6 +4,8 @@
 reuse the existing masked multi-task math in :mod:`pes2ts_v5.models.heads`.
 """
 
+import types
+
 from pes2ts_v5.losses.components import (
     LEGACY_KEYS,
     MoveHuber,
@@ -27,23 +29,5 @@ from pes2ts_v5.losses.registry import (
     register_loss,
 )
 
-__all__ = [
-    "LEGACY_KEYS",
-    "LOSS_REGISTRY",
-    "LossNotImplementedError",
-    "LossSpec",
-    "LossTerm",
-    "MoveHuber",
-    "PhysicsResidual",
-    "ProcessCE",
-    "ProgressHuber",
-    "TrustBCE",
-    "WeightedSumLoss",
-    "build_components",
-    "build_loss",
-    "build_weighted_loss_from_config",
-    "describe_losses",
-    "legacy_loss_weights",
-    "list_losses",
-    "register_loss",
-]
+# Re-export facade: the public surface is every public non-module name bound above.
+__all__ = [name for name, value in vars().items() if not name.startswith("_") and not isinstance(value, types.ModuleType)]

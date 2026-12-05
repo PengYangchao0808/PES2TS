@@ -38,7 +38,6 @@ ANCHOR_MODULES = (
     "pes2ts_data/readers/__init__.py",
     "pes2ts_v5/__init__.py",
     "pes2ts_v5/runner.py",  # the only training/eval entry point
-    "pes2ts_v5/screening.py",
     "pes2ts_v5/configs/schema.py",
     "pes2ts_v5/models/registry.py",
     "pes2ts_v5/losses/registry.py",

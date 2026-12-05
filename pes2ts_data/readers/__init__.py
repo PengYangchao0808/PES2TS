@@ -28,6 +28,8 @@ Stable public API::
 
 from __future__ import annotations
 
+import types
+
 from ._common import (
     D0_PRIMARY_ANGSTROM,
     DATA_MANIFEST_FILENAME,
@@ -83,57 +85,5 @@ from .light_index import (
 __version__ = "1.0.0"
 READER_VERSION = __version__
 
-__all__ = [
-    "__version__",
-    "READER_VERSION",
-    # -- common ------------------------------------------------------------
-    "D0_PRIMARY_ANGSTROM",
-    "DATA_MANIFEST_FILENAME",
-    "LABEL_STATUSES",
-    "REQUIRED_COLUMNS",
-    "SPLIT_MANIFEST_FILENAME",
-    "TABLE_FILENAMES",
-    "WEIGHT_SUM_TOL",
-    "ReaderError",
-    "check_columns",
-    "load_folds",
-    "read_csv_rows",
-    "sha256_file",
-    "verify_data_manifest",
-    # -- idx_v2 ------------------------------------------------------------
-    "DEFAULT_IDX_ROOT",
-    "DEFAULT_STAGING_ROOT",
-    "SCHEMA",
-    "STATUS_CONFLICT",
-    "STATUS_MASKED",
-    "STATUS_OK",
-    "STATUS_TERMINAL",
-    "IdxV2Error",
-    "IdxV2Reader",
-    "idx_v2_available",
-    "read_staging_chunk",
-    "IdxV2Dataset",
-    "IdxV2Spec",
-    "build_frame_features",
-    # -- six-table stream --------------------------------------------------
-    "IntentRow",
-    "KeyAtomStreamView",
-    "StreamColumns",
-    # -- label cache / light index ----------------------------------------
-    "CACHE_JSON",
-    "CACHE_NPZ",
-    "CACHE_SCHEMA",
-    "LIGHT_CACHE_JSON",
-    "LIGHT_CACHE_PKL",
-    "LIGHT_CACHE_SCHEMA",
-    "CurveLabels",
-    "EndpointSampleLabel",
-    "LabelTables",
-    "LightIndexState",
-    "V52SampleLabel",
-    "light_index_available",
-    "light_index_binding",
-    "load_label_cache",
-    "load_light_index",
-    "read_light_index_metadata",
-]
+# Re-export facade: the public surface is every public non-module name bound above.
+__all__ = ['__version__'] + [name for name, value in vars().items() if not name.startswith("_") and not isinstance(value, types.ModuleType) and name != "annotations"]

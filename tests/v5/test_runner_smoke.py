@@ -204,18 +204,3 @@ def test_runner_is_reproducible(tmp_path, smoke_doc, write_yaml, capsys) -> None
     assert summary_a["config_hash"] == summary_b["config_hash"]
     assert summary_a["training"]["best_val_loss"] == summary_b["training"]["best_val_loss"]
     assert prov_a["weights_sha256"] == prov_b["weights_sha256"]
-
-
-def test_screening_alias_generate_synthetic_only(tmp_path, smoke_doc, write_yaml,
-                                                capsys) -> None:
-    """The legacy `scripts/v5/run_screening.py` alias delegates to the runner."""
-    from pes2ts_v5 import screening
-
-    doc = _tiny_doc(tmp_path, smoke_doc)
-    code = screening.main(["--config", str(write_yaml(doc)),
-                           "--generate-synthetic-only"])
-    assert code == 0
-    summary = _last_json(capsys)
-    assert summary["mode"] == "generate-synthetic-only"
-    assert summary["data"]["dataset_version"]
-    assert summary["data"]["counts"]["n_reactions"] > 0

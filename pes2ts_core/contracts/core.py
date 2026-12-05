@@ -54,6 +54,20 @@ class ContractError(ValueError):
     """Raised when a contract document cannot safely be consumed."""
 
 
+class TypedContractError:
+    """Mixin for typed rejections (P2): stable ``code`` / ``detail`` attributes.
+
+    ``str(exc)`` is ``"<code>: <detail>"`` (or just ``"<code>"`` when the
+    detail is empty).  Combine with an exception base, e.g.
+    ``class RPViewError(TypedContractError, ValueError)``.
+    """
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code = str(code)
+        self.detail = str(detail)
+
+
 def _finite_tree(value: Any, path: str = "$", issues: list[str] | None = None) -> list[str]:
     issues = [] if issues is None else issues
     if isinstance(value, float) and not math.isfinite(value):

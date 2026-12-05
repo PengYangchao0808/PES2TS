@@ -13,6 +13,7 @@ from typing import Any, Final
 
 import numpy as np
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_core.evaluation.irc_curve import (
     CURVE_SCHEMA_VERSION,
     IRCCurve,
@@ -31,13 +32,8 @@ BUNDLE_SCHEMA_VERSION: Final[str] = "pes2ts_rp_irc_teacher_bundle_v1"
 BUNDLE_MANIFEST_FILENAME: Final[str] = "bundle_manifest.json"
 
 
-class RPTeacherReadError(ValueError):
+class RPTeacherReadError(TypedContractError, ValueError):
     """Typed read refusal: stable ``.code`` + detail."""
-
-    def __init__(self, code: str, detail: str) -> None:
-        super().__init__(f"{code}: {detail}")
-        self.code = code
-        self.detail = detail
 
 
 def _require(condition: bool, code: str, detail: str) -> None:

@@ -51,13 +51,6 @@ def _prefix_counts(assignment: torch.Tensor, n_graphs: int) -> torch.Tensor:
     return torch.bincount(assignment.to(torch.int64), minlength=n_graphs)
 
 
-def _ptr_from_counts(counts: torch.Tensor) -> torch.Tensor:
-    ptr = torch.zeros(int(counts.numel()) + 1, dtype=torch.int64)
-    if int(counts.numel()):
-        ptr[1:] = torch.cumsum(counts, dim=0)
-    return ptr
-
-
 def _checked_view(forward_view: Mapping[str, Any]) -> dict[str, torch.Tensor]:
     if not isinstance(forward_view, Mapping):
         raise DualDecoderError("V661_BRIDGE_VIEW", "forward_view must be a mapping")

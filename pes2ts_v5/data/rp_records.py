@@ -17,6 +17,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Final, Mapping
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_core.contracts.rp_records import canonical_sha256
 from pes2ts_v5.data.rp_rollout import RPEpisode
 
@@ -24,13 +25,8 @@ RECORD_KINDS: Final[tuple[str, ...]] = ("trajectories", "teacher_records", "epis
 MANIFEST_SCHEMA: Final[str] = "pes2ts_rp_run_manifest_v1"
 
 
-class RPRunStoreError(RuntimeError):
+class RPRunStoreError(TypedContractError, RuntimeError):
     """Typed run-store failure (``code`` / ``detail``)."""
-
-    def __init__(self, code: str, detail: str = "") -> None:
-        super().__init__(f"{code}: {detail}" if detail else code)
-        self.code = str(code)
-        self.detail = str(detail)
 
 
 def code_commit() -> str:

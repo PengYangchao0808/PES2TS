@@ -21,6 +21,8 @@ from typing import Any
 
 import numpy as np
 
+from pes2ts_core.contracts.core import TypedContractError
+
 HOST_COMMIT_FLOOR_GIB = 15.0
 VMMEM_PEAK_GIB = 20.0
 CIRCUIT_BREAK_COMMIT_GIB = 12.0
@@ -28,13 +30,8 @@ PERCENTILES = (50, 95, 99)
 Row = Mapping[str, Any]
 
 
-class RPResourceError(ValueError):
+class RPResourceError(TypedContractError, ValueError):
     """Typed rejection for malformed resource samples."""
-
-    def __init__(self, code: str, detail: str):
-        super().__init__(f"{code}: {detail}")
-        self.code = code
-        self.detail = detail
 
 
 def _pct(values: Iterable[float | None]) -> dict[str, float | None]:

@@ -23,6 +23,7 @@ from typing import Any, Final
 
 import numpy as np
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_core.evaluation.irc_curve import (
     CURVE_SCHEMA_VERSION,
     IRCCurve,
@@ -57,13 +58,8 @@ TS_FRAME_RMSD_A: Final[float] = 0.05
 _TRUTH_LOG: Final[str] = "truth_access_log.jsonl"
 
 
-class RPTeacherIngestError(ValueError):
+class RPTeacherIngestError(TypedContractError, ValueError):
     """Typed ingest refusal (P2): stable ``.code`` + detail."""
-
-    def __init__(self, code: str, detail: str) -> None:
-        super().__init__(f"{code}: {detail}")
-        self.code = code
-        self.detail = detail
 
 
 def _require(condition: bool, code: str, detail: str) -> None:

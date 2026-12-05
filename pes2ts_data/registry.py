@@ -26,16 +26,8 @@ from typing import Any, Mapping
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 __all__ = [
-    "REGISTRY_SCHEMA_ID",
-    "REGISTRY_STATUSES",
-    "SHA256_RE",
-    "DatastoreEntry",
-    "DatastoreRegistry",
-    "RegistryEntry",
-    "RegistryError",
-    "iter_artifacts",
-    "load_registry",
-    "validate_registry",
+    "REGISTRY_SCHEMA_ID", "REGISTRY_STATUSES", "SHA256_RE", "DatastoreEntry", "DatastoreRegistry",
+    "RegistryEntry", "RegistryError", "iter_artifacts", "load_registry", "validate_registry",
 ]
 
 #: Schema id of the datastore registry document.

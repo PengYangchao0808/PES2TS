@@ -23,6 +23,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_v5.models.dual_decoder.coarse_encoder import state_dict_sha256
 from pes2ts_v5.models.dual_decoder.contracts import DecoderContextV1
 from pes2ts_v5.models.dual_decoder.model import DualDecoderModel
@@ -33,13 +34,8 @@ A_REF: Final[float] = 0.08
 EPS: Final[float] = 1e-8
 
 
-class RPActorError(RuntimeError):
+class RPActorError(TypedContractError, RuntimeError):
     """Typed refusal of the RP actor layer (``code`` / ``detail``)."""
-
-    def __init__(self, code: str, detail: str = "") -> None:
-        super().__init__(f"{code}: {detail}" if detail else code)
-        self.code = str(code)
-        self.detail = str(detail)
 
 
 @dataclass(frozen=True, slots=True)

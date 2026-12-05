@@ -28,6 +28,7 @@ from typing import Final, Mapping
 
 import numpy as np
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_core.utils.hashing import JSONValue, sha256_bytes, stable_json_dumps
 
 STATE_SCHEMA_VERSION: Final[str] = "pes2ts_rp_physical_state_v1"
@@ -90,13 +91,8 @@ SHIELD_REJECT_COLLISION: Final[str] = "REJECT_COLLISION"
 SHIELD_REJECT_MASK_MISMATCH: Final[str] = "REJECT_MASK_MISMATCH"
 
 
-class RPActionError(ValueError):
+class RPActionError(TypedContractError, ValueError):
     """Typed rejection for RP action/state contract violations."""
-
-    def __init__(self, code: str, detail: str):
-        super().__init__(f"{code}: {detail}")
-        self.code = code
-        self.detail = detail
 
 
 def _require(condition: bool, code: str, detail: str) -> None:

@@ -20,6 +20,7 @@ from typing import Any, Final
 import numpy as np
 import torch
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_core.contracts.rp_actions import (
     MAX_COMPONENT_A,
     SHIELD_OK,
@@ -52,13 +53,8 @@ ShieldCallable = Callable[[RPPhysicalStateV1, np.ndarray], ShieldDecision]
 TeacherCallable = Callable[[list[RPTransitionRecordV1], RPPhysicalStateV1], RPTeacherRecordV1 | None]
 
 
-class RPRolloutError(RuntimeError):
+class RPRolloutError(TypedContractError, RuntimeError):
     """Typed rollout failure (``code`` / ``detail``)."""
-
-    def __init__(self, code: str, detail: str = "") -> None:
-        super().__init__(f"{code}: {detail}" if detail else code)
-        self.code = str(code)
-        self.detail = str(detail)
 
 
 def minimal_legality_check(state: RPPhysicalStateV1, action: np.ndarray,

@@ -17,6 +17,7 @@ import math
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_core.contracts.rp_records import COST_SCHEMA_VERSION, RPValidationCostV1
 from pes2ts_core.flywheel import aggregate_costs, cost_ledger
 
@@ -30,13 +31,8 @@ MISSING_COST_DEFAULT_REASON = "cost_not_recorded"
 Row = Mapping[str, Any]
 
 
-class RPCostError(ValueError):
+class RPCostError(TypedContractError, ValueError):
     """Typed rejection for malformed cost inputs."""
-
-    def __init__(self, code: str, detail: str):
-        super().__init__(f"{code}: {detail}")
-        self.code = code
-        self.detail = detail
 
 
 def _status(row: Row) -> str:

@@ -523,31 +523,12 @@ def assert_all_buildable(
     return results
 
 __all__ = [
-    "BASE_BATCH_FIELDS",
-    "CORE_REGISTRY",
-    "CoreSpec",
-    "ENCODER_REGISTRY",
-    "EncoderSpec",
-    "HEAD_REGISTRY",
-    "HeadSpec",
-    "ModelBuildError",
-    "TIME_AWARE_FIELDS",
-    "assert_all_buildable",
-    "assert_model_config_runnable",
-    "build_model_from_config",
-    "describe_registry",
-    "list_cores",
-    "list_encoders",
-    "list_heads",
-    "make_smoke_batch",
-    "register_core",
-    "register_encoder",
-    "register_head",
-    "required_fields_for",
-    "resolve_core_hidden_dim",
-    "resolve_core_name",
-    "resolve_encoder_name",
-    "resolve_head_name",
+    "BASE_BATCH_FIELDS", "CORE_REGISTRY", "CoreSpec", "ENCODER_REGISTRY", "EncoderSpec",
+    "HEAD_REGISTRY", "HeadSpec", "ModelBuildError", "TIME_AWARE_FIELDS", "assert_all_buildable",
+    "assert_model_config_runnable", "build_model_from_config", "describe_registry", "list_cores",
+    "list_encoders", "list_heads", "make_smoke_batch", "register_core", "register_encoder",
+    "register_head", "required_fields_for", "resolve_core_hidden_dim", "resolve_core_name",
+    "resolve_encoder_name", "resolve_head_name",
 ]
 
 _ = field

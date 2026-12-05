@@ -22,6 +22,7 @@ from typing import Any
 
 import numpy as np
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_core.utils.hashing import stable_json_dumps
 from pes2ts_v5.evaluation.rp_cost import aggregate_run_cost
 
@@ -54,13 +55,8 @@ FAKE_VS_REAL = ("fake", "real", "mixed")
 Row = Mapping[str, Any]
 
 
-class RPBenchmarkError(ValueError):
+class RPBenchmarkError(TypedContractError, ValueError):
     """Typed rejection for benchmark misuse."""
-
-    def __init__(self, code: str, detail: str):
-        super().__init__(f"{code}: {detail}")
-        self.code = code
-        self.detail = detail
 
 
 @dataclass(frozen=True, slots=True)

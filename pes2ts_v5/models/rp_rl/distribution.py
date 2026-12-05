@@ -76,10 +76,6 @@ class MaskedGaussian:
         return int(self.component_mask.sum())
 
     @property
-    def std_is_fixed(self) -> bool:
-        return not self.std.requires_grad
-
-    @property
     def entropy_has_gradient(self) -> bool:
         """With a fixed std the entropy is a constant: no gradient reaches the actor."""
         return self.std.requires_grad
@@ -107,10 +103,6 @@ class MaskedGaussian:
     def kl_divergence(self, other: "MaskedGaussian") -> torch.Tensor:
         """KL(self || other)."""
         return masked_gaussian_kl(self.mean, self.std, other.mean, other.std, self.component_mask)
-
-    def reverse_kl(self, other: "MaskedGaussian") -> torch.Tensor:
-        """KL(other || self)."""
-        return other.kl_divergence(self)
 
     def approx_kl(self, other: "MaskedGaussian", action: torch.Tensor) -> torch.Tensor:
         """Per-sample ``-(log other - log self)`` (Schulman k3 estimator input)."""

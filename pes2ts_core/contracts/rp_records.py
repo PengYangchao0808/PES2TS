@@ -14,6 +14,7 @@ from typing import Final, Mapping
 
 import numpy as np
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_core.utils.hashing import JSONValue, sha256_bytes, stable_json_dumps
 
 TRANSITION_SCHEMA_VERSION: Final[str] = "pes2ts_rp_transition_v1"
@@ -31,13 +32,8 @@ CANDIDATE_RULES: Final[tuple[str, ...]] = ("highest_energy", "best_process", "lo
 COST_SOURCES: Final[tuple[str | None, ...]] = ("local_orca", "cache", "fake", "unattempted", None)
 
 
-class RPRecordError(ValueError):
+class RPRecordError(TypedContractError, ValueError):
     """Typed rejection for malformed RP records."""
-
-    def __init__(self, code: str, detail: str):
-        super().__init__(f"{code}: {detail}")
-        self.code = code
-        self.detail = detail
 
 
 def _require(condition: bool, code: str, detail: str) -> None:

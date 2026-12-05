@@ -23,6 +23,7 @@ from typing import Any
 import numpy as np
 import torch
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_core.contracts.rp_actions import RPPhysicalStateV1
 from pes2ts_core.contracts.rp_relax import RelaxBackend
 from pes2ts_v5.data.forward_view_build import IntentRecord
@@ -39,13 +40,8 @@ BackwardStep = Callable[[torch.Tensor], None]
 Collector = Callable[..., list[RPEpisode]]
 
 
-class RPRunnerError(RuntimeError):
+class RPRunnerError(TypedContractError, RuntimeError):
     """Typed runner failure (``code`` / ``detail``)."""
-
-    def __init__(self, code: str, detail: str = "") -> None:
-        super().__init__(f"{code}: {detail}" if detail else code)
-        self.code = str(code)
-        self.detail = str(detail)
 
 
 # ---------------------------------------------------------------------------

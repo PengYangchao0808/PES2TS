@@ -86,14 +86,6 @@ def compute_normalization_stats(
     }
 
 
-def apply_normalization(frame_feats: np.ndarray, stats: dict) -> np.ndarray:
-    if not stats:
-        return frame_feats
-    mean = np.asarray(stats["mean"], dtype=np.float32)
-    std = np.asarray(stats["std"], dtype=np.float32)
-    return ((frame_feats - mean) / std).astype(np.float32)
-
-
 def _stats_sha(mean: np.ndarray, std: np.ndarray) -> str:
     import hashlib
     payload = np.concatenate([mean, std]).astype(np.float64).tobytes()

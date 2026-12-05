@@ -16,17 +16,13 @@ from typing import Any
 import torch
 import torch.nn.functional as F
 
+from pes2ts_core.contracts.core import TypedContractError
 from pes2ts_v5.data.rp_rollout import RPEpisode
 from pes2ts_v5.models.rp_rl.distribution import masked_gaussian_kl
 
 
-class RPFlowError(RuntimeError):
+class RPFlowError(TypedContractError, RuntimeError):
     """Typed refusal of a flow round (``code`` / ``detail``)."""
-
-    def __init__(self, code: str, detail: str = "") -> None:
-        super().__init__(f"{code}: {detail}" if detail else code)
-        self.code = str(code)
-        self.detail = str(detail)
 
 
 def flow_adapt_round(model, episodes_with_teacher: list[RPEpisode], *, config) -> tuple[torch.Tensor, dict[str, Any]]:

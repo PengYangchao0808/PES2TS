@@ -24,22 +24,10 @@ from pathlib import Path
 from typing import Any, Final, Iterable, Mapping, Sequence
 
 __all__ = [
-    "D0_PRIMARY_ANGSTROM",
-    "DATA_MANIFEST_FILENAME",
-    "LABEL_STATUSES",
-    "IntentRow",
-    "ReaderError",
-    "REQUIRED_COLUMNS",
-    "SPLIT_MANIFEST_FILENAME",
-    "SPLIT_MANIFEST_V53MP_FILENAME",
-    "TABLE_FILENAMES",
-    "WEIGHT_SUM_TOL",
-    "check_columns",
-    "load_folds",
-    "read_csv_rows",
-    "require",
-    "sha256_file",
-    "verify_data_manifest",
+    "D0_PRIMARY_ANGSTROM", "DATA_MANIFEST_FILENAME", "LABEL_STATUSES", "IntentRow", "ReaderError",
+    "REQUIRED_COLUMNS", "SPLIT_MANIFEST_FILENAME", "SPLIT_MANIFEST_V53MP_FILENAME",
+    "TABLE_FILENAMES", "WEIGHT_SUM_TOL", "check_columns", "load_folds", "read_csv_rows", "require",
+    "sha256_file", "verify_data_manifest",
 ]
 
 #: Six-table filenames (PD-1: exactly six tables, not five).
