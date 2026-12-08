@@ -1,0 +1,178 @@
+[
+ {
+  "reaction_id": "RXN_0000010760",
+  "step_id": 7,
+  "orca_status": "CONVERGED",
+  "geometry_converged": true,
+  "maxiter_reached": false,
+  "frozen_drift_a": 0.00012605269259741148,
+  "constraint_satisfied": false,
+  "grad_rms": 0.20823374501346958,
+  "grad_max": 0.619586342329
+ },
+ {
+  "reaction_id": "RXN_0000128812",
+  "step_id": 19,
+  "orca_status": "CONVERGED",
+  "geometry_converged": true,
+  "maxiter_reached": false,
+  "frozen_drift_a": 0.0016902287730079714,
+  "constraint_satisfied": false,
+  "grad_rms": 1.0905951272629062,
+  "grad_max": 3.528709704828
+ },
+ {
+  "reaction_id": "RXN_0000017905",
+  "step_id": 3,
+  "orca_status": "CONVERGED",
+  "geometry_converged": true,
+  "maxiter_reached": false,
+  "frozen_drift_a": 0.00030151481750451126,
+  "constraint_satisfied": false,
+  "grad_rms": 0.010956539156198531,
+  "grad_max": 0.046858014333
+ },
+ {
+  "reaction_id": "RXN_0000015350",
+  "step_id": 8,
+  "orca_status": "CONVERGED",
+  "geometry_converged": true,
+  "maxiter_reached": false,
+  "frozen_drift_a": 0.0001248632085943946,
+  "constraint_satisfied": false,
+  "grad_rms": 0.02791777629355522,
+  "grad_max": 0.092494393509
+ },
+ {
+  "reaction_id": "RXN_0000065282",
+  "step_id": 22,
+  "orca_status": "CONVERGED",
+  "geometry_converged": true,
+  "maxiter_reached": false,
+  "frozen_drift_a": 0.00013222743723939612,
+  "constraint_satisfied": false,
+  "grad_rms": 0.070846469965046,
+  "grad_max": 0.240630646911
+ },
+ {
+  "reaction_id": "RXN_0000154757",
+  "step_id": 22,
+  "orca_status": "CONVERGED",
+  "geometry_converged": true,
+  "maxiter_reached": false,
+  "frozen_drift_a": 0.0001489764034410257,
+  "constraint_satisfied": false,
+  "grad_rms": 0.8312948807909397,
+  "grad_max": 2.679893881354
+ },
+ {
+  "reaction_id": "RXN_0000009207",
+  "step_id": 15,
+  "orca_status": "CONVERGED",
+  "geometry_converged": true,
+  "maxiter_reached": false,
+  "frozen_drift_a": 0.0011312400569034597,
+  "constraint_satisfied": false,
+  "grad_rms": 0.009205950697832251,
+  "grad_max": 0.042419679073
+ },
+ {
+  "reaction_id": "RXN_0000088553",
+  "step_id": 5,
+  "orca_status": "CONVERGED",
+  "geometry_converged": true,
+  "maxiter_reached": false,
+  "frozen_drift_a": 0.00015351720383538492,
+  "constraint_satisfied": false,
+  "grad_rms": 0.09169252422365455,
+  "grad_max": 0.419160647808
+ },
+ {
+  "reaction_id": "RXN_0000010760",
+  "step_id": 7,
+  "orca_status": "CONVERGED",
+  "geometry_converged": true,
+  "maxiter_reached": false,
+  "frozen_drift_a": 0.00012605269259741148,
+  "constraint_satisfied": false,
+  "grad_rms": 0.20823374501346958,
+  "grad_max": 0.619586342329
+ },
+ {
+  "reaction_id": "RXN_0000128812",
+  "step_id": 19,
+  "orca_status": "CONVERGED",
+  "geometry_converged": true,
+  "maxiter_reached": false,
+  "frozen_drift_a": 0.0016902287730079714,
+  "constraint_satisfied": false,
+  "grad_rms": 1.0905951272629062,
+  "grad_max": 3.528709704828
+ },
+ {
+  "reaction_id": "RXN_0000017905",
+  "step_id": 3,
+  "orca_status": "CONVERGED",
+  "geometry_converged": true,
+  "maxiter_reached": false,
+  "frozen_drift_a": 0.00030151481750451126,
+  "constraint_satisfied": false,
+  "grad_rms": 0.010956539156198531,
+  "grad_max": 0.046858014333
+ },
+ {
+  "reaction_id": "RXN_0000015350",
+  "step_id": 8,
+  "orca_status": "CONVERGED",
+  "geometry_converged": true,
+  "maxiter_reached": false,
+  "frozen_drift_a": 0.0001248632085943946,
+  "constraint_satisfied": false,
+  "grad_rms": 0.02791777629355522,
+  "grad_max": 0.092494393509
+ },
+ {
+  "reaction_id": "RXN_0000065282",
+  "step_id": 22,
+  "orca_status": "CONVERGED",
+  "geometry_converged": true,
+  "maxiter_reached": false,
+  "frozen_drift_a": 0.00013222743723939612,
+  "constraint_satisfied": false,
+  "grad_rms": 0.070846469965046,
+  "grad_max": 0.240630646911
+ },
+ {
+  "reaction_id": "RXN_0000154757",
+  "step_id": 22,
+  "orca_status": "CONVERGED",
+  "geometry_converged": true,
+  "maxiter_reached": false,
+  "frozen_drift_a": 0.0001489764034410257,
+  "constraint_satisfied": false,
+  "grad_rms": 0.8312948807909397,
+  "grad_max": 2.679893881354
+ },
+ {
+  "reaction_id": "RXN_0000009207",
+  "step_id": 15,
+  "orca_status": "CONVERGED",
+  "geometry_converged": true,
+  "maxiter_reached": false,
+  "frozen_drift_a": 0.0011312400569034597,
+  "constraint_satisfied": false,
+  "grad_rms": 0.009205950697832251,
+  "grad_max": 0.042419679073
+ },
+ {
+  "reaction_id": "RXN_0000088553",
+  "step_id": 5,
+  "orca_status": "CONVERGED",
+  "geometry_converged": true,
+  "maxiter_reached": false,
+  "frozen_drift_a": 0.00015351720383538492,
+  "constraint_satisfied": false,
+  "grad_rms": 0.09169252422365455,
+  "grad_max": 0.419160647808
+ }
+]

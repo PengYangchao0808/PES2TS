@@ -1,0 +1,74 @@
+{
+  "schema": "pes2ts_day2_virtual_trajectories_v1",
+  "reward_spec": "rp_teacher_spec_v2",
+  "weights": {
+    "w_progress": 10.0,
+    "w_perp": 0.1,
+    "w_path": 0.05,
+    "path_cap": 4.0,
+    "c_step": 0.02,
+    "maxiter_soft_penalty": 0.1,
+    "physical_abort_penalty": 10.0,
+    "l_max": 0.08,
+    "l_ref": 0.1535408972020069,
+    "d_ref": 0.47718275492367995,
+    "c_ref": 6.0
+  },
+  "steps": 48,
+  "rows": [
+    {
+      "case": "1 oracle steady progress (0.4 A/step)",
+      "return": 5.44
+    },
+    {
+      "case": "2 half-step progress (0.2 A/step)",
+      "return": 2.24
+    },
+    {
+      "case": "3 tiny shuffle (0.004 A x 48)",
+      "return": -0.9537
+    },
+    {
+      "case": "4 forward-backward loops (+0.4/-0.4 A)",
+      "return": -0.96
+    },
+    {
+      "case": "5a wrong branch (0.3 A shear x 12, then hold)",
+      "return": -16.9775
+    },
+    {
+      "case": "5b one 3 A jump along the path",
+      "return": 0.0702
+    },
+    {
+      "case": "5b' six honest 0.5 A steps (same 3 A)",
+      "return": 0.88
+    },
+    {
+      "case": "5c one 3 A jump off the path",
+      "return": -38.1976
+    },
+    {
+      "case": "6a 10 oracle steps then PHYSICAL_ABORT",
+      "return": -8.8667
+    },
+    {
+      "case": "6b same state, oracle continuation",
+      "return": 5.44
+    },
+    {
+      "case": "6c same state, standing still",
+      "return": 0.3733
+    }
+  ],
+  "checks": {
+    "oracle_is_highest": true,
+    "half_step_positive_and_lower": true,
+    "tiny_shuffle_negative": true,
+    "loops_not_above_still": true,
+    "wrong_branch_negative": true,
+    "jump_not_better_than_honest": true,
+    "abort_worse_than_continuation": true,
+    "abort_worse_than_standing_still": true
+  }
+}

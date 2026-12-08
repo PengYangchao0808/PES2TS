@@ -1,0 +1,52 @@
+{
+  "actor_stall_abort": 0,
+  "backend": "local_orca_6_1_1",
+  "backend_kind": "local_orca",
+  "batch_B": 10,
+  "bc_anchor": false,
+  "capability": {
+    "action_std": 0.01,
+    "actor_params": 7256,
+    "critic_params": 39259,
+    "energy_reference": "start",
+    "kind": "dual_decoder",
+    "move_reference_sha256": "0a2b589da444ec8b1309a1b4ae594e48f56fbfa65a55ea84150cfac528e442dc",
+    "process_available": true,
+    "process_reference_sha256": "ed434fb099b5fd968f56309c1bf686c596652d18f5dd3181ae1e09ab348fa4a5",
+    "schema": "pes2ts_rp_actor_critic_capability_v1"
+  },
+  "code_commit": "f283049c27bf0897f9c507cfc2fac9d46d20b4bb",
+  "config_sha256": "5ec4633ef29e0fb58daa0cc361c465c7560d4649033adf248c4dc1eae3dbadb3",
+  "init": {
+    "actor": {
+      "checkpoint_policy_version": "626d953b28d429ed79d9b9246650cdf47a922ae967cef79eee3b90e5f10c02aa",
+      "path": "outputs/v7/stage1/checkpoints/flow_round2.pt",
+      "sha256": "619e990bab540f62ee72d8efd5bfce50f0f7758a541777bef33a17df603c7376"
+    }
+  },
+  "manifest_sha256": "2e05a9180aa99d584229a8a0a8e2f17ca0ef6fc7538f666309b5f09f3ab469eb",
+  "normalize_reward_online": false,
+  "physics_sha256": "local_orca_6_1_1_gfn2xtb_v1",
+  "policy_sha256": "626d953b28d429ed79d9b9246650cdf47a922ae967cef79eee3b90e5f10c02aa",
+  "reward_scales": {
+    "c_ref": 6.0,
+    "d_ref": 0.47718275492367995,
+    "l_max": 0.08,
+    "l_ref": 0.1535408972020069,
+    "max_consecutive_soft": 2,
+    "max_total_soft": 5,
+    "physical_abort_penalty": 10.0
+  },
+  "reward_scales_file": "config/registry/rp_reward_scales_v1.json",
+  "reward_sha256": "ebd38f3d2f3cb2d51a3d0890935a26eb429f679905137cdf8459ed5dc18ceaef",
+  "run_id": "day2_warmup",
+  "schema": "pes2ts_rp_run_manifest_v1",
+  "stage": "day2_warmup",
+  "teacher_subset_file": "config/registry/rp_teacher_train_subset_v1.json",
+  "teacher_subset_n_reactions": 2543,
+  "teacher_subset_part": "train",
+  "teacher_subset_sha256": "70581bf99a92a21f9ea6edf013a4d2be862adc4647b33a70cfdb2c77564cb17a",
+  "teacher_subset_source_sha256": "f49eb52debbd1f53d9900fa27dd2f54b1dd9d24367fcde5e1c7a8cf090f255e4",
+  "workers_W": 4,
+  "yaml": "day2_warmup"
+}

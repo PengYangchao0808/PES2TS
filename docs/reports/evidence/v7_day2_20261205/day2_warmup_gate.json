@@ -1,0 +1,70 @@
+{
+ "stage": "warmup",
+ "status": "COMPLETED",
+ "iterations": 20,
+ "episodes": 200,
+ "explained_variance_last5": 0.0007385558249833446,
+ "A1_explained_variance_gt_0.10": false,
+ "A2_no_nan_inf": true,
+ "A3_no_leftover_orca": true,
+ "A4_vmmem_peak_lt_6.5": true,
+ "A5_shm_lt_50pct": true,
+ "actor_frozen": true,
+ "critic_moved": true,
+ "ev_trace": [
+  0.0,
+  -0.0,
+  0.0,
+  -0.0001,
+  -0.0001,
+  -0.0001,
+  -0.0001,
+  0.0,
+  0.0,
+  0.0,
+  0.0001,
+  0.0001,
+  0.0002,
+  0.0005,
+  0.0002,
+  -0.0002,
+  0.0008,
+  0.0012,
+  0.0013,
+  0.0006
+ ],
+ "val": {
+  "n_episodes": 128,
+  "progress_mean": 0.392073195639152,
+  "progress_ci95": [
+   0.3369792920876352,
+   0.4485655890134964
+  ],
+  "abort_rate": 0.4609375,
+  "soft_episode_rate": 0.453125,
+  "soft_step_rate": 0.02128141272356803,
+  "direction_mean": -0.047005561689250595,
+  "reward_mean": -5.303627878531344,
+  "steps_mean": 34.5078125,
+  "orca_calls_per_progress": 606.9498059209756,
+  "terminations": {
+   "BUDGET_STOP": 67,
+   "EXTERNAL_TRUNCATION": 2,
+   "PHYSICAL_ABORT": 59
+  },
+  "abort_causes": {
+   "CONSTRAINT_FAIL": 9,
+   "GEOMETRY_FAIL": 43,
+   "SOFT_OVERFLOW": 7
+  },
+  "nonfinite_episodes": 0
+ },
+ "resources": {
+  "n_samples": 126,
+  "vmmem_peak_gib": 0.003,
+  "shm_peak_frac": 0.0006745230178543987,
+  "host_commit_min_gib": 5.358,
+  "orca_max": 4
+ },
+ "GATE_A_PASS": false
+}

@@ -1,0 +1,79 @@
+{
+  "schema": "pes2ts_day2_reward_calibration_v1",
+  "reward_spec": "rp_teacher_spec_v2",
+  "n_steps": 7526,
+  "n_episodes": 320,
+  "terminations": {
+    "BUDGET_STOP": 284,
+    "PHYSICAL_ABORT": 36
+  },
+  "step_reward": {
+    "p5": -1.3768828583444195,
+    "p25": -0.20235315554960728,
+    "p50": -0.09041266498004054,
+    "p75": 0.052662262160300406,
+    "p95": 0.11517272003800395,
+    "mean": -0.3380020503186997
+  },
+  "signed_progress_per_step": {
+    "p5": 0.0,
+    "p25": 0.0,
+    "p50": 0.01999999999999999,
+    "p75": 0.02,
+    "p95": 0.020000000000000018
+  },
+  "term_means": {
+    "progress": 0.10950754823684362,
+    "perp": -0.36212190539739847,
+    "path": -0.0607105738384531,
+    "failure": -0.004677119319691735
+  },
+  "term_share_of_abs": {
+    "progress": 0.20406236456006363,
+    "perp": 0.6741987878093513,
+    "path": 0.11303098398363075,
+    "failure": 0.008707863646954398
+  },
+  "episode_return_no_terminal": {
+    "p5": -27.491049487585055,
+    "p25": -10.700492082719235,
+    "p50": -4.2680635836943175,
+    "p75": -1.8248870961216175,
+    "p95": -0.10407289321200786
+  },
+  "abort_scenarios": {
+    "5.0": {
+      "return_if_abort": -5.0,
+      "episodes_worse_than_abort": 164,
+      "max_steps_of_median_step_penalty": 22.727272727272727
+    },
+    "8.0": {
+      "return_if_abort": -8.0,
+      "episodes_worse_than_abort": 114,
+      "max_steps_of_median_step_penalty": 36.36363636363637
+    },
+    "10.0": {
+      "return_if_abort": -10.0,
+      "episodes_worse_than_abort": 94,
+      "max_steps_of_median_step_penalty": 45.45454545454545
+    }
+  },
+  "worst_case_step_penalty": {
+    "flounder_on_path": 0.02,
+    "off_path_capped_no_perp": 0.22,
+    "note": "the perp term is unbounded: a fully perpendicular step of length L costs w_perp*(L/l_ref)^2"
+  },
+  "weights": {
+    "w_progress": 10.0,
+    "w_perp": 0.1,
+    "w_path": 0.05,
+    "path_cap": 4.0,
+    "c_step": 0.02,
+    "maxiter_soft_penalty": 0.1,
+    "physical_abort_penalty": 5.0,
+    "l_max": 0.08,
+    "l_ref": 0.1535408972020069,
+    "d_ref": 0.47718275492367995,
+    "c_ref": 6.0
+  }
+}

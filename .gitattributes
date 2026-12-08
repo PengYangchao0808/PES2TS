@@ -19,3 +19,8 @@ data/manifests/*ids* -text
 # ("bad interpreter" / `$'\r'` errors). Force LF on every platform.
 *.sh text eol=lf
 
+# Versioned run evidence is a byte-for-byte copy of what the run wrote, and the
+# per-directory SHA256SUMS must keep verifying after a clone on any platform:
+# never normalize these bytes (same rationale as data/manifests/*ids* above).
+docs/reports/evidence/** -text
+
